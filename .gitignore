@@ -1,0 +1,15 @@
+# Local unredacted notes & raw captures
+raw/
+**/raw/
+
+# Windows / macOS metadata
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Editor / temporary files
+*.tmp
+*.bak
+*.swp
+.vscode/
+.idea/
