@@ -1,48 +1,49 @@
-# Homelab Infrastructure Portfolio
+# Homelab Portfolio
 
 ![Status: Active Build](https://img.shields.io/badge/Status-Active%20Build-yellow)
 ![Hypervisor: Proxmox VE](https://img.shields.io/badge/Hypervisor-Proxmox%20VE-E57000)
 ![Domain: lab.dylanpierre.com](https://img.shields.io/badge/AD%20Forest-lab.dylanpierre.com-0078D6)
 
 > [!NOTE]
-> **Work in Progress:** This repository is a living portfolio documenting my self-hosted IT and systems administration homelab. Each subdirectory covers a standalone build, service deployment, or troubleshooting write-up as the environment grows.
+> **Work in Progress:** Ongoing homelab builds, configurations, and troubleshooting logs. Each folder covers a specific project.
 
 ## Overview
 
-This homelab is built on **Proxmox VE** to practice real-world enterprise infrastructure workflows — from hypervisor administration, Windows Server / Active Directory, and DNS/networking to systematic fault isolation across OS, hypervisor, and physical hardware layers.
+Self-hosted infrastructure lab running on **Proxmox VE** focused on Active Directory, Windows Server, DNS/networking, virtualization, and hands-on troubleshooting across OS, hypervisor, and hardware layers.
 
 ---
 
-## Projects & Lab Modules
+## Projects
 
-| Module | Status | Description | Key Technologies |
+| Module | Status | Summary | Stack |
 | --- | --- | --- | --- |
-| [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) | 🟡 Phase 1 Complete | Deployment of primary Windows Server 2025 Active Directory Domain Controller (`ADDC1`) on Proxmox VE, including VirtIO integration, static IP/DHCP reservation, snapshot discipline, and hardware-level RAM failure RCA. | Proxmox VE, Windows Server 2025, AD DS, DNS, VirtIO, Memtest86+ |
-| *Upcoming Modules* | ⚪ Planned | Domain-joined Windows clients, OU/GPO security baselines, Linux/Docker services, networking/VLAN segmentation, and monitoring/logging. | Windows 11, GPO, Linux, Monitoring |
+| [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) | 🟡 In Progress | Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE + bridged Windows 11 Pro client (`Win11-Client-1`) via VMware Workstation. Covers VirtIO setup, client-level AD DNS, bad RAM isolation, and split-horizon DNS troubleshooting. | Proxmox VE, VMware Workstation, Server 2025, Win 11 Pro, AD DS, DNS, Pi-hole, VirtIO, Memtest86+ |
 
 ---
 
-## Core Environment
+## Environment
 
 | Component | Details |
 | --- | --- |
-| **Proxmox Host** | Node `Interface` — 12th Gen Intel Core i5-12450H (4P+4E / 12T) |
-| **LAN Subnet** | `192.168.0.0/24` (Gateway: `192.168.0.1`) |
-| **Active Directory Forest** | `lab.dylanpierre.com` |
-| **Primary Domain Controller** | `ADDC1` — VM `102` (`192.168.0.23`) |
+| **Proxmox Host** | `Interface` — Intel Core i5-12450H (4P+4E / 12T) |
+| **LAN** | `192.168.0.0/24` (Gateway: `192.168.0.1`) |
+| **AD Forest** | `lab.dylanpierre.com` |
+| **Primary DC** | `ADDC1` — VM `102` (`192.168.0.23`) |
+| **LAN DNS** | Pi-hole (`192.168.0.196`) + Quad9 (`9.9.9.9`) |
+| **Client VM** | `Win11-Client-1` — Windows 11 Pro on VMware Workstation (`192.168.0.38`, Bridged) |
 
 ---
 
-## Repository Structure
+## Repo Structure
 
 ```text
 homelab/
-├── README.md                    # Lab overview and project index
-└── proxmox-ad-dc/               # Phase 1: Windows Server 2025 AD DS & DNS on Proxmox VE
-    ├── README.md                # Full build walkthrough, specs, and troubleshooting log
+├── README.md                    # Overview and project index
+└── proxmox-ad-dc/               # AD DS/DNS Domain Controller + Win 11 Pro client
+    ├── README.md                # Specs, collapsible build walkthroughs, and RCA log
     └── assets/
         └── images/              # Screenshots and diagnostic captures
 ```
 
 > [!TIP]
-> Credentials, secrets, and raw unredacted artifacts are intentionally excluded from this repository.
+> Passwords, secrets, and raw notes (`raw/`) are excluded from this repository.
