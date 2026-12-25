@@ -17,7 +17,7 @@ Self-hosted infrastructure lab running on **Proxmox VE** focused on Active Direc
 
 | Module | Status | Summary | Stack |
 | --- | --- | --- | --- |
-| [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) | 🟡 In Progress | Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE + bridged Windows 11 Pro client (`Win11-Client-1`) via VMware Workstation. Covers VirtIO setup, client-level AD DNS, bad RAM isolation, and split-horizon DNS troubleshooting. | Proxmox VE, VMware Workstation, Server 2025, Win 11 Pro, AD DS, DNS, Pi-hole, VirtIO, Memtest86+ |
+| [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) | 🟡 In Progress | Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE + bridged Windows 11 Pro client (`Win11-Client-1`) via VMware Workstation. Covers VirtIO setup, client-level AD DNS, bad RAM isolation, split-horizon DNS, GPO workstation admin delegation, and local break-glass hardening. | Proxmox VE, VMware Workstation, Server 2025, Win 11 Pro, AD DS, DNS, GPO, Pi-hole, VirtIO, Memtest86+ |
 
 ---
 
