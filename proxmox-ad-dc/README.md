@@ -8,16 +8,19 @@
 ![Focus: AD DS & DNS](https://img.shields.io/badge/Services-AD%20DS%20%7C%20DNS-2E7D32)
 
 > [!NOTE]
-> **Status — Phase 1 Complete · Phase 2 In Progress:** Phase 1 covers building and promoting the Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE. Phase 2 covers provisioning a bridged Windows 11 Pro client (`Win11-Client-1`), fixing split-horizon DNS, joining the domain via PowerShell, verifying AD sign-in, delegating workstation admin rights via Group Policy (`Workstation Admins`), and securing the local break-glass administrator account ahead of public-workstation hardening GPOs.
+> **Status — Phases 1–3 Complete · Phase 4 (Automation) Up Next:**
+> - **Phase 1:** Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE.
+> - **Phase 2:** Bridged Windows 11 Pro client (`Win11-Client-1`), split-horizon DNS fix, PowerShell domain join, and AD user sign-in verification.
+> - **Phase 3:** Tiered RBAC workstation admin delegation (`Workstation Admins`), local break-glass `Administrator` hardening, and public-workstation hardening GPOs (`Public Workstations - Hardening`).
 
 ## Overview
 
-On-premises Active Directory lab (`lab.dylanpierre.com` / `ADLAB`) with an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** (`Interface`) and an on-demand **Windows 11 Pro** client on **VMware Workstation Pro** bridged onto the same LAN. Covers end-to-end AD deployment, RBAC workstation administration via Group Policy, local break-glass account hardening, and full troubleshooting logs for a defective Proxmox host RAM module and a Cloudflare/Pi-hole split-horizon DNS conflict.
+On-premises Active Directory lab (`lab.dylanpierre.com` / `ADLAB`) with an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** (`Interface`) and an on-demand **Windows 11 Pro** client on **VMware Workstation Pro** bridged onto the same LAN. Covers end-to-end AD deployment, RBAC workstation administration and public-workstation security baselines via Group Policy, local break-glass account hardening, and full troubleshooting logs for a defective Proxmox host RAM module and a Cloudflare/Pi-hole split-horizon DNS conflict.
 
 ### Key Skills
 - **Virtualization:** Proxmox VE (VirtIO SCSI, `virtio-win-guest-tools`, QEMU Guest Agent, snapshots) + bridged VMware Workstation clients.
 - **Windows Server & AD:** Server 2025, AD DS forest deployment (`lab.dylanpierre.com`), DNS Server role, OU design (`Lab/{Users,Workstations,Groups}`), PowerShell domain joins (`Add-Computer`).
-- **Group Policy & IAM:** Tiered workstation admin delegation (`Workstation Admins` security group via GPO Local Users and Groups preferences), `gpupdate` / `net localgroup`, and local break-glass admin hardening (`Get-LocalUser`, `lusrmgr.msc`).
+- **Group Policy & IAM:** Tiered workstation admin delegation (`Workstation Admins` security group via GPO Local Users and Groups preferences), public-workstation hardening GPOs (Interactive Logon, cached logons = `0`, automated user profile cleanup), RSOP verification (`gpupdate` / `gpresult /r /scope computer`), and local break-glass admin hardening (`Get-LocalUser`, `lusrmgr.msc`).
 - **Networking & DNS:** Static IPv4 + router DHCP reservation, client-scoped AD DNS, split-horizon DNS resolution.
 - **Troubleshooting:** ISO hash checks, Windows Panther logs (`setuperr.log`), cross-OS testing, `dmesg -wT`, Memtest86+ DIMM/slot isolation, and GPO/UAC logon token diagnosis.
 
@@ -43,6 +46,9 @@ flowchart TB
     ADDC1 -. "Forwarder / Local DNS" .-> PiHole
     ADDC1 -. "Fallback DNS" .-> UpstreamDNS
 ```
+
+<details>
+<summary><strong>VM Hardware &amp; Network Specifications (<code>ADDC1</code> &amp; <code>Win11-Client-1</code>)</strong> — Click to expand</summary>
 
 ### VM `102` (`ADDC1`) — Primary Domain Controller
 
@@ -71,6 +77,8 @@ flowchart TB
 
 > [!TIP]
 > Lab Administrator and DSRM passwords are omitted from this public repo.
+
+</details>
 
 ---
 
@@ -142,7 +150,7 @@ Configured the VM with **VirtIO SCSI Single** (`Discard` enabled) and mounted [`
 </details>
 
 <details>
-<summary><strong>Phase 2: Windows 11 Client Provisioning &amp; Domain Join (In Progress)</strong> — Click to expand</summary>
+<summary><strong>Phase 2: Windows 11 Client Provisioning, Domain Join &amp; Sign-In Verification</strong> — Click to expand</summary>
 
 <a id="phase2-step1"></a>
 ### 1. Why Run the Client on VMware Workstation?
@@ -218,15 +226,18 @@ Add-Computer -DomainName "lab.dylanpierre.com" -Credential (Get-Credential) -Res
 
    <img src="./assets/images/22-domain-signin-password-change-prompt.png" alt="Successful Domain Sign-In Prompting Password Change" width="600" />
 
-3. Because `WIN11-CLIENT-1` is modeled as a **public/shared workstation**, testing surfaced three hardening items to implement via Group Policy:
+3. Because `WIN11-CLIENT-1` is modeled as a **public/shared workstation**, testing surfaced three hardening items carried into **Phase 3**:
    - Hide the last signed-in domain user on the login screen (Interactive Logon GPO).
    - Disable cached domain logins (`0`) so offline logins cannot use cached hashes if `ADDC1` is unreachable *(requiring a secured local break-glass admin account first)*.
    - Automatically remove local user profile folders after sign-out/use to reclaim disk space.
 
----
+</details>
 
-<a id="phase2-step6"></a>
-### 6. Delegated Workstation Administration (Tiered Admin & GPO)
+<details>
+<summary><strong>Phase 3: Workstation RBAC, Break-Glass Admin &amp; Hardening GPOs</strong> — Click to expand</summary>
+
+<a id="phase3-step1"></a>
+### 1. Delegated Workstation Administration (Tiered Admin & GPO)
 
 To manage `WIN11-CLIENT-1` without signing into a workstation with a **Domain Admin** account (which exposes Domain Admin credentials in client memory), delegated local workstation admin rights via RBAC and Group Policy:
 
@@ -249,8 +260,8 @@ To manage `WIN11-CLIENT-1` without signing into a workstation with a **Domain Ad
 
 ---
 
-<a id="phase2-step7"></a>
-### 7. Securing the Local Break-Glass Administrator Account
+<a id="phase3-step2"></a>
+### 2. Securing the Local Break-Glass Administrator Account
 
 Before disabling cached domain logins, audited and locked down the local accounts on `WIN11-CLIENT-1` so exactly one secured break-glass local admin exists for offline recovery:
 
@@ -266,17 +277,43 @@ Before disabling cached domain logins, audited and locked down the local account
 
    <img src="./assets/images/29-local-administrator-breakglass-login.png" alt="Successful Local Break-Glass Login with .\Administrator" width="550" />
 
-> [!NOTE]
-> **Up Next:** Public-workstation hardening GPOs (hide last signed-in user, cached logons = `0`, and automatic user profile cleanup) plus optional Windows LAPS, followed by Phase 3 automation.
+---
+
+<a id="phase3-step3"></a>
+### 3. Public-Workstation Hardening GPO (`Public Workstations - Hardening`)
+
+With the local break-glass `Administrator` verified, created and linked **`Public Workstations - Hardening`** to `Lab/Workstations` in **Group Policy Management (`gpmc.msc`)** to apply all three public-workstation policies:
+
+| Goal | GPO Path | Policy & Value |
+| --- | --- | --- |
+| Hide last signed-in user | `Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > Security Options` | **`Interactive logon: Don't display last signed-in`** → **`Enabled`** |
+| Disable cached domain logins | `Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > Security Options` | **`Interactive logon: Number of previous logons to cache (in case domain controller is not available)`** → **`0`** |
+| Auto-delete local user profiles | `Computer Configuration > Policies > Administrative Templates > System > User Profiles` | **`Delete user profiles older than a specified number of days on system restart`** → **`Enabled` (`1` day)** |
+
+Applied and verified policy delivery on `WIN11-CLIENT-1` from an elevated PowerShell prompt:
+
+```powershell
+gpupdate /force
+gpresult /r /scope computer
+```
+
+Confirmed **`Public Workstations - Hardening`** applied alongside `Workstations - Local Administrators` and `Default Domain Policy`:
+
+<img src="./assets/images/30-client-gpresult-public-hardening-gpo.png" alt="gpupdate and gpresult Confirming Public Workstations Hardening GPO Applied" width="600" />
 
 </details>
+
+> [!NOTE]
+> **Up Next — Phase 4:** Automating workstation onboarding and hardening workflows (plus optional Windows LAPS / immediate sign-out profile cleanup).
 
 ---
 
 ## Troubleshooting Log
 
 <a id="issue-1"></a>
-### Issue 1: Windows Setup Boot Failures (Corrupted ISO Upload)
+<details>
+<summary><strong>Issue 1:</strong> Windows Setup Boot Failures (Corrupted ISO Upload) — <em>Phase 1</em></summary>
+
 ← [Phase 1, Step 1](#phase1-step1)
 
 - **Symptom:** VM failed to boot into Windows Setup from the uploaded ISO.
@@ -284,16 +321,24 @@ Before disabling cached domain logins, audited and locked down the local account
 - **Cause:** Corruption during upload to the Proxmox node (later explained by faulty host RAM in [Issue 3](#issue-3)).
 - **Fix:** Downloaded the ISO directly onto the Proxmox node by URL; VM booted cleanly.
 
+</details>
+
 <a id="issue-2"></a>
-### Issue 2: No Disks Visible in Windows Setup
+<details>
+<summary><strong>Issue 2:</strong> No Disks Visible in Windows Setup — <em>Phase 1</em></summary>
+
 ← [Phase 1, Step 1](#phase1-step1)
 
 - **Symptom:** No storage devices appeared during disk selection despite an attached 60 GB disk.
 - **Cause:** Windows Setup lacks native **VirtIO SCSI** drivers.
 - **Fix:** Mounted `virtio-win-0.1.302.iso` and loaded `D:\amd64\2k25\viostor.inf`, exposing `Disk 0`.
 
+</details>
+
 <a id="issue-3"></a>
-### Issue 3: Mid-Install Crashes (`0x80070570`) — Bad Host RAM
+<details>
+<summary><strong>Issue 3:</strong> Mid-Install Crashes (<code>0x80070570</code>) — Bad Host RAM — <em>Phase 1 · Phase 2</em></summary>
+
 ← [Phase 1, Step 1](#phase1-step1) · [Phase 2, Step 1](#phase2-step1)
 
 - **Symptom:** Windows Server Setup crashed repeatedly while applying the OS image.
@@ -320,16 +365,24 @@ Before disabling cached domain logins, audited and locked down the local account
 - **Cause:** Defective RAM module (**Stick A**) on the Proxmox host corrupting memory writes.
 - **Fix:** Removed Stick A; Windows Server 2025 installed cleanly on the first try.
 
+</details>
+
 <a id="issue-4"></a>
-### Issue 4: No Network Connectivity Post-Install (`ADDC1`)
+<details>
+<summary><strong>Issue 4:</strong> No Network Connectivity Post-Install (<code>ADDC1</code>) — <em>Phase 1</em></summary>
+
 ← [Phase 1, Step 2](#phase1-step2)
 
 - **Symptom:** No network access and no NIC shown under Network Adapters after install.
 - **Cause:** Missing VirtIO NIC (`NetKVM`) driver.
 - **Fix:** Ran `virtio-win-guest-tools`; network came up immediately.
 
+</details>
+
 <a id="issue-5"></a>
-### Issue 5: Split-Horizon DNS Collision (Pi-hole → Cloudflare)
+<details>
+<summary><strong>Issue 5:</strong> Split-Horizon DNS Collision (Pi-hole → Cloudflare) — <em>Phase 2</em></summary>
+
 ← [Phase 2, Step 3](#phase2-step3)
 
 - **Symptom:** `Win11-Client-1` could not locate a Domain Controller for `lab.dylanpierre.com`.
@@ -340,19 +393,29 @@ Before disabling cached domain logins, audited and locked down the local account
 - **Cause:** `dylanpierre.com` is a live public domain on Cloudflare, so querying Pi-hole resolved `lab.dylanpierre.com` externally instead of returning `ADDC1`'s internal AD DNS/SRV records.
 - **Fix:** Pointed `Win11-Client-1`'s `Ethernet0` DNS directly to `192.168.0.23` (`ADDC1`) with Alternate DNS blank, keeping non-lab home devices on Pi-hole.
 
+</details>
+
 <a id="issue-6"></a>
-### Issue 6: UAC Elevation Failed After Creating `Workstation Admins` GPO
-← [Phase 2, Step 6](#phase2-step6)
+<details>
+<summary><strong>Issue 6:</strong> UAC Elevation Failed After Creating <code>Workstation Admins</code> GPO — <em>Phase 3</em></summary>
+
+← [Phase 3, Step 1](#phase3-step1)
 
 - **Symptom:** After creating and linking `Workstations - Local Administrators` to `Lab/Workstations`, initial UAC elevation on `WIN11-CLIENT-1` failed for `dylan-adm`.
 - **Investigation:** Ran `net localgroup administrators` on `WIN11-CLIENT-1` — `ADLAB\Workstation Admins` was not yet listed (only `ADLAB\Domain Admins`, `Administrator`, and the local OOBE account `WIN01`, which also surfaced that `WIN01` still held local admin rights).
 - **Cause:** `WIN11-CLIENT-1` had not pulled the new computer-scoped Group Policy yet (background refresh defaults to ~90 minutes or system startup).
 - **Fix:** Ran `gpupdate /force` (alternatively, restart the workstation). Re-running `net localgroup administrators` confirmed `ADLAB\Workstation Admins` was applied, and UAC elevation succeeded.
 
+</details>
+
 <a id="issue-7"></a>
-### Issue 7: Access Denied in Local Users and Groups (`lusrmgr.msc`) as `dylan-adm`
-← [Phase 2, Step 7](#phase2-step7)
+<details>
+<summary><strong>Issue 7:</strong> Access Denied in Local Users and Groups (<code>lusrmgr.msc</code>) as <code>dylan-adm</code> — <em>Phase 3</em></summary>
+
+← [Phase 3, Step 2](#phase3-step2)
 
 - **Symptom:** Attempting to set the password on `Administrator` and disable `WIN01` in `lusrmgr.msc` while signed in as `dylan-adm` returned *"Access is denied"*, even though `ADLAB\Workstation Admins` was present in local `Administrators` and `whoami /groups` showed the group enabled in elevated PowerShell.
 - **Cause:** The active desktop session still held a pre-refresh logon/elevation context from before the GPO local group change took effect (and `lusrmgr.msc` launched via `Win + R` opens non-elevated under UAC).
 - **Fix:** Restarted `WIN11-CLIENT-1` and signed back in as `dylan-adm` to establish a fresh logon token; `lusrmgr.msc` then permitted enabling `Administrator` and disabling `WIN01`.
+
+</details>
