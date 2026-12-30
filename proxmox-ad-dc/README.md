@@ -8,23 +8,23 @@
 ![Focus: AD DS, DNS & PowerShell](https://img.shields.io/badge/Services-AD%20DS%20%7C%20DNS%20%7C%20PowerShell-2E7D32)
 
 > [!NOTE]
-> **Status — Phases 1–4 Complete:**
+> **Status: Phases 1–4 Complete**
 > - **Phase 1:** Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE.
-> - **Phase 2:** Bridged Windows 11 Pro client (`Win11-Client-1`), split-horizon DNS fix, PowerShell domain join, and AD user sign-in verification.
-> - **Phase 3:** Tiered RBAC workstation admin delegation (`Workstation Admins`), local break-glass `Administrator` hardening, and public-workstation hardening GPOs (`Public Workstations - Hardening`).
-> - **Phase 4:** Bulk Active Directory user onboarding automation via PowerShell ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1) + [`users.csv`](./scripts/users.csv)) with RBAC department groups (`GG-*`), `-DryRun` previews, and timestamped CSV audit logs.
+> - **Phase 2:** Windows 11 Pro client (`Win11-Client-1`) bridged on VMware Workstation, split-horizon DNS fix, PowerShell domain join, and AD sign-in test.
+> - **Phase 3:** Workstation admin group (`Workstation Admins`) via GPO, local break-glass `Administrator` cleanup, and public-workstation hardening GPOs (`Public Workstations - Hardening`).
+> - **Phase 4:** PowerShell script ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1) + [`users.csv`](./scripts/users.csv)) for bulk AD user creation, department groups (`GG-*`), `-DryRun` testing, and per-run CSV logs.
 
 ## Overview
 
-On-premises Active Directory lab (`lab.dylanpierre.com` / `ADLAB`) with an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** (`Interface`) and an on-demand **Windows 11 Pro** client on **VMware Workstation Pro** bridged onto the same LAN. Covers end-to-end AD deployment, RBAC workstation administration and public-workstation security baselines via Group Policy, local break-glass account hardening, PowerShell CSV-driven user onboarding automation, and full troubleshooting logs for a defective Proxmox host RAM module and a Cloudflare/Pi-hole split-horizon DNS conflict.
+This is my home Active Directory lab (`lab.dylanpierre.com` / `ADLAB`). It runs an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** (`Interface`) paired with an on-demand **Windows 11 Pro** client in **VMware Workstation Pro** bridged onto the same LAN. The write-up walks through setting up AD DS and DNS, locking down a shared workstation with Group Policy, automating user onboarding with PowerShell, and troubleshooting issues along the way—including tracking down a bad stick of RAM on the Proxmox host and resolving a Cloudflare/Pi-hole split-horizon DNS conflict.
 
 ### Key Skills
-- **Virtualization:** Proxmox VE (VirtIO SCSI, `virtio-win-guest-tools`, QEMU Guest Agent, snapshots) + bridged VMware Workstation clients.
-- **Windows Server & AD:** Server 2025, AD DS forest deployment (`lab.dylanpierre.com`), DNS Server role, OU design (`Lab/{Users,Workstations,Groups}`), PowerShell domain joins (`Add-Computer`).
-- **Group Policy & IAM:** Tiered workstation admin delegation (`Workstation Admins` security group via GPO Local Users and Groups preferences), public-workstation hardening GPOs (Interactive Logon, cached logons = `0`, automated user profile cleanup), RSOP verification (`gpupdate` / `gpresult /r /scope computer`), and local break-glass admin hardening (`Get-LocalUser`, `lusrmgr.msc`).
-- **Automation (PowerShell):** CSV-driven AD user provisioning ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1)) with `-DryRun` previews, secure credential prompting (`Read-Host -AsSecureString`), idempotent duplicate skipping, RBAC group assignment, per-row `try`/`catch` isolation, and per-run CSV audit logging.
-- **Networking & DNS:** Static IPv4 + router DHCP reservation, client-scoped AD DNS, split-horizon DNS resolution.
-- **Troubleshooting:** ISO hash checks, Windows Panther logs (`setuperr.log`), cross-OS testing, `dmesg -wT`, Memtest86+ DIMM/slot isolation, and GPO/UAC logon token diagnosis.
+- **Virtualization:** Proxmox VE (VirtIO SCSI, `virtio-win-guest-tools`, QEMU Guest Agent, snapshots) and bridged VMware Workstation clients.
+- **Windows Server & AD:** Server 2025, AD DS forest setup (`lab.dylanpierre.com`), DNS Server role, OU layout (`Lab/{Users,Workstations,Groups}`), and PowerShell domain joins (`Add-Computer`).
+- **Group Policy & Account Security:** Separate workstation admin account (`dylan-adm` in `Workstation Admins` via GPO), public-workstation GPOs (hide last user, `0` cached logons, auto-delete old profiles), GPO checks (`gpupdate` / `gpresult /r /scope computer`), and local break-glass admin setup (`Get-LocalUser`, `lusrmgr.msc`).
+- **PowerShell Automation:** CSV-based AD user onboarding ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1)) with `-DryRun` mode, secure password prompts (`Read-Host -AsSecureString`), skipping existing accounts, group assignment, per-row `try`/`catch` handling, and timestamped CSV logs.
+- **Networking & DNS:** Static IPv4 with router DHCP reservation, client-level AD DNS, and split-horizon DNS troubleshooting.
+- **Troubleshooting:** ISO hash checks, Windows Panther logs (`setuperr.log`), cross-OS testing, `dmesg -wT`, Memtest86+ RAM isolation, and GPO/UAC login token issues.
 
 ---
 
@@ -224,39 +224,39 @@ Add-Computer -DomainName "lab.dylanpierre.com" -Credential (Get-Credential) -Res
 
    <img src="./assets/images/21-ad-test-user-dpierre.png" alt="Creating Test Domain User dpierre in ADUC" width="450" />
 
-2. Tested signing into `WIN11-CLIENT-1` with `dpierre`. Windows prompted *"The user's password must be changed before signing in"*, confirming live Kerberos/AD authentication and password policy enforcement against `ADDC1`.
+2. Tested signing into `WIN11-CLIENT-1` with `dpierre`. Windows prompted *"The user's password must be changed before signing in"*, confirming domain login and password policy worked against `ADDC1`.
 
    <img src="./assets/images/22-domain-signin-password-change-prompt.png" alt="Successful Domain Sign-In Prompting Password Change" width="600" />
 
-3. Because `WIN11-CLIENT-1` is modeled as a **public/shared workstation**, testing surfaced three hardening items carried into **Phase 3**:
+3. Since `WIN11-CLIENT-1` is meant to act as a **public/shared workstation**, testing showed three things I wanted to fix in **Phase 3**:
    - Hide the last signed-in domain user on the login screen (Interactive Logon GPO).
-   - Disable cached domain logins (`0`) so offline logins cannot use cached hashes if `ADDC1` is unreachable *(requiring a secured local break-glass admin account first)*.
-   - Automatically remove local user profile folders after sign-out/use to reclaim disk space.
+   - Disable cached domain logins (`0`) so nobody can sign in with cached credentials if `ADDC1` is down *(requires a working local admin account first)*.
+   - Automatically remove old local user profile folders so user sign-ins don't fill up the drive.
 
 </details>
 
 <details>
-<summary><strong>Phase 3: Workstation RBAC, Break-Glass Admin &amp; Hardening GPOs</strong> — Click to expand</summary>
+<summary><strong>Phase 3: Workstation Admins GPO, Local Break-Glass Admin &amp; Hardening GPOs</strong> — Click to expand</summary>
 
 <a id="phase3-step1"></a>
-### 1. Delegated Workstation Administration (Tiered Admin & GPO)
+### 1. Delegating Local Admin Rights on Workstations
 
-To manage `WIN11-CLIENT-1` without signing into a workstation with a **Domain Admin** account (which exposes Domain Admin credentials in client memory), delegated local workstation admin rights via RBAC and Group Policy:
+I wanted an admin account for managing `WIN11-CLIENT-1` without ever using **Domain Admin** on a client machine (to avoid exposing Domain Admin credentials on a workstation). Instead, I set up a workstation admin group and pushed it through Group Policy:
 
-1. Created a dedicated workstation admin account (`dylan-adm`) separate from the standard daily user (`dpierre`).
-2. Organized OUs under `Lab` (`Users`, `Workstations`, `Groups`), moved `WIN11-CLIENT-1` into `Lab/Workstations`, created the **`Workstation Admins`** security group under `Lab/Groups`, and added `dylan-adm` as a member.
+1. Created a separate admin account (`dylan-adm`) apart from my normal daily user (`dpierre`).
+2. Organized OUs under `Lab` (`Users`, `Workstations`, `Groups`), moved `WIN11-CLIENT-1` into `Lab/Workstations`, created the **`Workstation Admins`** security group in `Lab/Groups`, and added `dylan-adm` to it.
 
    <img src="./assets/images/23-ad-ou-workstation-admins-group.png" alt="Lab OU Structure and Workstation Admins Security Group" width="320" />
 
-3. In **Group Policy Management (`gpmc.msc`)**, created and linked **`Workstations - Local Administrators`** directly to `Lab/Workstations`.
+3. In **Group Policy Management (`gpmc.msc`)**, created and linked **`Workstations - Local Administrators`** to `Lab/Workstations`.
 
    <img src="./assets/images/24-gpmc-link-gpo-workstations-ou.png" alt="Creating and Linking GPO on Workstations OU" width="480" />
 
-4. Configured `Computer Configuration > Preferences > Control Panel Settings > Local Users and Groups` to **`Update`** `Administrators (built-in)` and add **`ADLAB\Workstation Admins`** without removing existing members.
+4. Under `Computer Configuration > Preferences > Control Panel Settings > Local Users and Groups`, configured **`Update`** on `Administrators (built-in)` to add **`ADLAB\Workstation Admins`** while leaving existing members intact.
 
    <img src="./assets/images/25-gpo-local-administrators-workstation-admins.png" alt="GPO Local Group Preference Adding ADLAB Workstation Admins" width="460" />
 
-5. On `WIN11-CLIENT-1`, checked `net localgroup administrators` (which initially showed only `ADLAB\Domain Admins`, `Administrator`, and the local setup account `WIN01`), ran `gpupdate /force`, and confirmed `ADLAB\Workstation Admins` was added ([Issue 6](#issue-6)).
+5. On `WIN11-CLIENT-1`, checked `net localgroup administrators` (which only showed `ADLAB\Domain Admins`, `Administrator`, and the local setup account `WIN01` at first), ran `gpupdate /force`, and confirmed `ADLAB\Workstation Admins` showed up ([Issue 6](#issue-6)).
 
    <img src="./assets/images/26-client-gpupdate-local-administrators-verify.png" alt="PowerShell gpupdate and Local Administrators Verification" width="650" />
 
@@ -265,17 +265,17 @@ To manage `WIN11-CLIENT-1` without signing into a workstation with a **Domain Ad
 <a id="phase3-step2"></a>
 ### 2. Securing the Local Break-Glass Administrator Account
 
-Before disabling cached domain logins, audited and locked down the local accounts on `WIN11-CLIENT-1` so exactly one secured break-glass local admin exists for offline recovery:
+Before turning off cached domain logins, I cleaned up the local accounts on `WIN11-CLIENT-1` so there is one dedicated local `Administrator` account left for offline recovery:
 
-1. Audited local accounts with `Get-LocalUser` — confirmed built-in `Administrator` was disabled (`False`) while the OOBE setup account `WIN01` remained active (`True`).
+1. Ran `Get-LocalUser` to check local accounts: built-in `Administrator` was disabled (`False`), while the initial setup account `WIN01` was still active (`True`).
 
    <img src="./assets/images/27-client-get-localuser-audit.png" alt="Get-LocalUser Audit on WIN11-CLIENT-1" width="650" />
 
-2. Opened Local Users and Groups (`lusrmgr.msc`) as `dylan-adm` ([Issue 7](#issue-7)), set a dedicated password on built-in `Administrator`, enabled it as the break-glass local admin, and disabled `WIN01`.
+2. Opened Local Users and Groups (`lusrmgr.msc`) as `dylan-adm` ([Issue 7](#issue-7)), set a password on built-in `Administrator`, enabled it, and disabled `WIN01`.
 
    <img src="./assets/images/28-lusrmgr-enable-admin-disable-win01.png" alt="lusrmgr Local Users Showing Administrator Enabled and WIN01 Disabled" width="650" />
 
-3. Verified local break-glass sign-in works using `.\Administrator` (`Sign in to: WIN11-CLIENT-1`).
+3. Tested signing in locally with `.\Administrator` (`Sign in to: WIN11-CLIENT-1`) to make sure offline login worked.
 
    <img src="./assets/images/29-local-administrator-breakglass-login.png" alt="Successful Local Break-Glass Login with .\Administrator" width="550" />
 
@@ -284,7 +284,7 @@ Before disabling cached domain logins, audited and locked down the local account
 <a id="phase3-step3"></a>
 ### 3. Public-Workstation Hardening GPO (`Public Workstations - Hardening`)
 
-With the local break-glass `Administrator` verified, created and linked **`Public Workstations - Hardening`** to `Lab/Workstations` in **Group Policy Management (`gpmc.msc`)** to apply all three public-workstation policies:
+With the local `Administrator` account verified, I created and linked **`Public Workstations - Hardening`** to `Lab/Workstations` in **Group Policy Management (`gpmc.msc`)** for the three public-workstation rules:
 
 | Goal | GPO Path | Policy & Value |
 | --- | --- | --- |
@@ -309,25 +309,25 @@ Confirmed **`Public Workstations - Hardening`** applied alongside `Workstations 
 <summary><strong>Phase 4: PowerShell AD User Onboarding Automation (<code>New-LabUsers.ps1</code>)</strong> — Click to expand</summary>
 
 <a id="phase4-step1"></a>
-### 1. Script Overview & Design
+### 1. Script Overview & How It Works
 
-Built [`scripts/New-LabUsers.ps1`](./scripts/New-LabUsers.ps1) to automate bulk Active Directory user onboarding from a sanitized CSV ([`scripts/users.csv`](./scripts/users.csv)) instead of clicking through ADUC manually.
+I put together [`scripts/New-LabUsers.ps1`](./scripts/New-LabUsers.ps1) to create AD users in bulk from a CSV ([`scripts/users.csv`](./scripts/users.csv)) instead of adding accounts one by one in ADUC.
 
-- **Configurable Parameters:** Accepts `-CsvPath`, `-DefaultOU`, `-GroupsOU`, `-DomainName`, `-DefaultPassword`, `-CreateMissingGroups`, `-DryRun`, and `-LogPath` to control script behavior, file paths, and target AD locations.
+- **Parameters:** Accepts `-CsvPath`, `-DefaultOU`, `-GroupsOU`, `-DomainName`, `-DefaultPassword`, `-CreateMissingGroups`, `-DryRun`, and `-LogPath` to control how the script runs and which files or AD locations it targets.
 - **Helper Functions:**
-  - `Write-StatusLine` — Prints color-coded, timestamped console output.
-  - `New-LogEntry` — Builds a structured log row collected in `$results` and exported to a **new timestamped CSV log file per run** (`scripts\logs\New-LabUsers_<timestamp>.csv`) rather than appending to one file, keeping a clean audit record per onboarding batch and avoiding column mismatches if the schema changes later.
-  - `Resolve-SamAccountName` — Generates a `sAMAccountName` (first initial + last name) if omitted from the CSV, and sanitizes it (strips invalid characters, lowercases, and enforces AD's 20-character limit).
-- **Pre-Flight Checks & Security:** Verifies the `ActiveDirectory` module, AD connectivity, target OUs (`Lab/Users` and `Lab/Groups`), CSV structure, and log directory before touching AD. On live runs without `-DefaultPassword`, prompts securely via `Read-Host -AsSecureString` so no passwords are ever hardcoded in the repository.
-- **Provisioning Loop:** Iterates through the CSV in a `foreach` loop inside a per-row `try`/`catch` block (so one bad row logs `Failed` without aborting the rest of the batch). Trims and validates each row, skips existing accounts for idempotency, builds `$userParams` with `-ChangePasswordAtLogon $true`, honors the `-DryRun` gate before making changes, creates the user via `New-ADUser`, and assigns semicolon-separated security groups (optionally creating missing Global Security groups in `Lab/Groups` when `-CreateMissingGroups` is passed).
-- **Audit Summary:** Exports all recorded outcomes to the timestamped CSV log and prints a final `Total / Created / Warnings / Skipped / Failed / DryRun` summary to the console.
+  - `Write-StatusLine`: Prints color-coded, timestamped lines to the console.
+  - `New-LogEntry`: Builds one row of log data collected in a `$results` list. At the end of the run, `$results` is exported to a **new timestamped CSV file** (`scripts\logs\New-LabUsers_<timestamp>.csv`) instead of appending to a single log. Since this is a manual batch script, one file per run keeps each batch clean to review and avoids column mismatches if the log format changes later.
+  - `Resolve-SamAccountName`: Builds a username (first initial + last name) if `SamAccountName` is blank in the CSV, and sanitizes it (strips invalid characters, lowercases it, and enforces AD's 20-character limit) so AD accepts it cleanly.
+- **Pre-Checks & Password Handling:** Before creating anything, the script checks that the `ActiveDirectory` module is available, it can reach AD and the target OUs (`Lab/Users` and `Lab/Groups`), the CSV has the required columns, and the log folder exists (creating it if needed). On live runs where no `-DefaultPassword` is passed, it prompts securely with `Read-Host -AsSecureString` so passwords are never hardcoded in the script.
+- **User Provisioning Loop:** Moves through the CSV in a `foreach` loop wrapped in a per-row `try`/`catch` block (if one user fails, the error gets logged and the script keeps going through the rest of the CSV). Each row is trimmed and validated, existing accounts are skipped, and `$userParams` is built with `-ChangePasswordAtLogon $true`. If `-DryRun` is set, it makes no changes and logs what would have happened; otherwise it creates the user with `New-ADUser` and assigns their groups (creating missing groups in `Lab/Groups` if `-CreateMissingGroups` is passed).
+- **Summary & Log Export:** Exports `$results` to the timestamped CSV log and prints final `Total / Created / Warnings / Skipped / Failed / DryRun` counts to the console.
 
 ---
 
 <a id="phase4-step2"></a>
 ### 2. Sample Onboarding Dataset (`scripts/users.csv`)
 
-Sanitized 5-user dataset (using classic writers/philosophers) used to test default OU fallback, explicit `TargetOU` overrides, department RBAC group assignment (keeping standard users out of `Workstation Admins` per least privilege), and missing-group handling:
+Sample 5-user CSV (using classic writers/philosophers) to test default OU fallback, an explicit `TargetOU`, department group assignment (keeping standard users out of `Workstation Admins`), and missing-group warnings:
 
 | FirstName | LastName | SamAccountName | Department | Title | Groups | TargetOU |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -340,9 +340,9 @@ Sanitized 5-user dataset (using classic writers/philosophers) used to test defau
 ---
 
 <a id="phase4-step3"></a>
-### 3. Pre-Creating `GG-IT` & Separating Daily vs. Admin Accounts
+### 3. Creating `GG-IT` & Separating Daily vs. Admin Accounts
 
-Before running the onboarding script, created the **`GG-IT`** Global Security group under `Lab/Groups` via PowerShell to align with department-based RBAC (intended for IT department resources such as file shares, printers, and internal apps) and to test how the script handles an existing group alongside missing ones:
+Before running the script, I created a **`GG-IT`** Global Security group in `Lab/Groups` through PowerShell. The goal for `GG-IT` is to hold IT employees for everyday department access (file shares, printers, apps), and having one pre-existing group also let me test how the script handles a mix of existing and missing groups:
 
 ```powershell
 New-ADGroup -Name "GG-IT" -SamAccountName "GG-IT" `
@@ -350,11 +350,11 @@ New-ADGroup -Name "GG-IT" -SamAccountName "GG-IT" `
     -Path "OU=Groups,OU=Lab,DC=lab,DC=dylanpierre,DC=com"
 ```
 
-Verified `GG-IT` appeared alongside `Workstation Admins` under `Lab/Groups` in ADUC:
+Checked ADUC to confirm `GG-IT` showed up next to `Workstation Admins` in `Lab/Groups`:
 
 <img src="./assets/images/31-ps-create-gg-it-group.png" alt="Creating GG-IT Global Security Group via PowerShell and Verifying in ADUC" width="650" />
 
-Added the standard daily account (`dpierre`)—and **not** `dylan-adm`—to `GG-IT`, then verified membership:
+Added my daily account (`dpierre`) to `GG-IT` and verified membership:
 
 ```powershell
 Add-ADGroupMember -Identity "GG-IT" -Members "dpierre"
@@ -364,28 +364,28 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 <img src="./assets/images/32-ps-add-verify-dpierre-gg-it.png" alt="Adding dpierre to GG-IT and Verifying Membership in PowerShell" width="650" />
 
 > [!TIP]
-> **Why `dpierre` goes in `GG-IT` while `dylan-adm` stays only in `Workstation Admins`:** Keeping day-to-day activities (web, email, department shares) on a standard account limits the blast radius of phishing or malware, avoids exposing privileged credentials in memory during routine work, and keeps audit trails clearly separated between normal user activity and intentional admin elevation.
+> **Why I added `dpierre` to `GG-IT` and left `dylan-adm` out:** `dpierre` is my daily work account (web, email, normal shares), so keeping it separate from `dylan-adm` limits the blast radius if anything goes wrong during daily use, avoids leaving admin credentials sitting in memory, and keeps admin actions distinct in logs.
 
 ---
 
 <a id="phase4-step4"></a>
-### 4. Staging & Executing `New-LabUsers.ps1` on `ADDC1`
+### 4. Staging & Running `New-LabUsers.ps1` on `ADDC1`
 
-1. Enabled **Remote Desktop (with NLA)** on `ADDC1` to connect via `mstsc` and transfer `New-LabUsers.ps1` and `users.csv` into a dedicated **`C:\Scripts\AD-Onboarding\`** directory (outside personal user profiles and never inside `SYSVOL`).
+1. Enabled **Remote Desktop (with NLA)** on `ADDC1` so I could connect from my workstation (`mstsc`) and copy `New-LabUsers.ps1` and `users.csv` into **`C:\Scripts\AD-Onboarding\`** (outside personal user folders and never in `SYSVOL`).
 
    <img src="./assets/images/33-addc1-enable-rdp-nla.png" alt="Enabling Remote Desktop with NLA on ADDC1" width="380" />
 
    <img src="./assets/images/34-addc1-scripts-directory.png" alt="Dedicated C:\Scripts\AD-Onboarding Directory on ADDC1" width="600" />
 
-2. Ran **`.\New-LabUsers.ps1 -DryRun`** first to verify CSV parsing, AD connectivity, target OUs, and group mappings without making any changes (`Total: 5 | DryRun: 5`, log saved to `logs\New-LabUsers_20261229-193742.csv`):
+2. Ran **`.\New-LabUsers.ps1 -DryRun`** first to make sure the script connected to AD and read all 5 CSV rows without changing anything (`Total: 5 | DryRun: 5`, log saved to `logs\New-LabUsers_20261229-193742.csv`):
 
    <img src="./assets/images/35-ps-new-labusers-dryrun.png" alt="DryRun Execution Previewing All Five Onboarding Accounts" width="650" />
 
-3. Ran **`.\New-LabUsers.ps1`** (without `-CreateMissingGroups`) and entered the temporary onboarding password securely at the masked prompt. Confirmed `maurelius` provisioned cleanly into `GG-IT`, while the other 4 accounts created under `Lab/Users` with `CreatedWithWarnings` for the missing `GG-*` department groups (`Total: 5 | Created: 5 (Warnings: 4)`):
+3. Ran **`.\New-LabUsers.ps1`** (without `-CreateMissingGroups`) and typed the temporary password at the masked prompt. `maurelius` was created and added to `GG-IT`, while the other 4 accounts were created in `Lab/Users` with warnings for the missing `GG-*` groups (`Total: 5 | Created: 5 (Warnings: 4)`):
 
    <img src="./assets/images/36-ps-new-labusers-default-run-warnings.png" alt="Default Script Run Creating Users and Flagging Missing Department Groups" width="650" />
 
-4. Tested **`.\New-LabUsers.ps1 -CreateMissingGroups`** — on the first attempt, existing accounts were skipped before group creation ([Issue 8](#issue-8)). After removing the 5 staged test accounts and re-running with `-CreateMissingGroups`, all 4 missing Global Security groups (`GG-Engineering`, `GG-Finance`, `GG-HR`, `GG-Operations`) were auto-created under `Lab/Groups` and all 5 users provisioned with zero warnings (`Total: 5 | Created: 5 (Warnings: 0)`):
+4. Tried **`.\New-LabUsers.ps1 -CreateMissingGroups`** next, and ran into a quirk where the script skipped the existing accounts before creating their missing groups ([Issue 8](#issue-8)). After deleting those 5 test accounts and re-running with `-CreateMissingGroups`, all 4 missing groups (`GG-Engineering`, `GG-Finance`, `GG-HR`, `GG-Operations`) were created under `Lab/Groups` and all 5 users provisioned cleanly (`Total: 5 | Created: 5 (Warnings: 0)`):
 
    <img src="./assets/images/37-ps-new-labusers-create-missing-groups.png" alt="Full Provisioning Run Auto-Creating Missing Department Groups in Lab/Groups" width="650" />
 
@@ -511,8 +511,8 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 ← [Phase 4, Step 4](#phase4-step4)
 
-- **Symptom:** After running `.\New-LabUsers.ps1` without `-CreateMissingGroups` (which created all 5 users with `CreatedWithWarnings` for missing department groups), re-running `.\New-LabUsers.ps1 -CreateMissingGroups` skipped all 5 users and did not create `GG-Engineering`, `GG-Finance`, `GG-HR`, or `GG-Operations`.
-- **Cause:** By design, the script's idempotency guard (`if ($null -ne $existingUser) { continue }`) skips any existing `SamAccountName` before reaching group creation/assignment, preventing unintended modifications to existing accounts on re-runs.
-- **Workaround / Takeaway:** Removed the newly staged test accounts and re-ran `.\New-LabUsers.ps1 -CreateMissingGroups`, cleanly creating all 4 missing groups and provisioning all 5 users with `0` warnings. *(Future enhancement: add an explicit `-SyncExistingGroups` switch to reconcile group memberships for existing users without recreating the account.)*
+- **Symptom:** After running `.\New-LabUsers.ps1` without `-CreateMissingGroups` (which created all 5 users with warnings for missing groups), re-running with `-CreateMissingGroups` skipped all 5 users and never created `GG-Engineering`, `GG-Finance`, `GG-HR`, or `GG-Operations`.
+- **Cause:** The script skips any `SamAccountName` that already exists (`if ($null -ne $existingUser) { continue }`) to avoid touching existing accounts on re-runs, which means it exits the loop before reaching the group-creation step.
+- **Fix / Note:** Deleted the 5 newly created test accounts and re-ran `.\New-LabUsers.ps1 -CreateMissingGroups`, which created all 4 missing groups and all 5 users with `0` warnings. *(A future improvement would be adding a separate flag to sync missing groups for existing accounts without recreating the user.)*
 
 </details>
