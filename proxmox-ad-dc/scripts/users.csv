@@ -1,0 +1,6 @@
+FirstName,LastName,SamAccountName,Department,Title,Groups,TargetOU
+Marcus,Aurelius,maurelius,IT,Systems Technician,GG-IT,
+Niccolo,Machiavelli,nmachiavelli,Engineering,Software Engineer,GG-Engineering,
+Mary,Shelley,mshelley,Finance,Financial Analyst,GG-Finance,
+Jane,Austen,jausten,Human Resources,HR Coordinator,GG-HR,
+George,Orwell,gorwell,Operations,Operations Specialist,GG-Operations,"OU=Users,OU=Lab,DC=lab,DC=dylanpierre,DC=com"

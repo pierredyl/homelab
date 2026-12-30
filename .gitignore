@@ -13,3 +13,7 @@ Desktop.ini
 *.swp
 .vscode/
 .idea/
+
+# Script execution logs
+logs/
+*.log

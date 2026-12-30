@@ -17,7 +17,7 @@ Self-hosted infrastructure lab running on **Proxmox VE** focused on Active Direc
 
 | Module | Status | Summary | Stack |
 | --- | --- | --- | --- |
-| [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) | 🟡 In Progress | Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE + bridged Windows 11 Pro client (`Win11-Client-1`) via VMware Workstation. Covers VirtIO setup, client-level AD DNS, bad RAM isolation, split-horizon DNS, GPO workstation admin delegation, local break-glass hardening, and public-workstation hardening GPOs. | Proxmox VE, VMware Workstation, Server 2025, Win 11 Pro, AD DS, DNS, GPO, Pi-hole, VirtIO, Memtest86+ |
+| [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) | 🟢 Complete | Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE + bridged Windows 11 Pro client (`Win11-Client-1`) via VMware Workstation. Covers VirtIO setup, client-level AD DNS, bad RAM isolation, split-horizon DNS, GPO workstation admin delegation, local break-glass & public-workstation hardening GPOs, and CSV-driven PowerShell AD user onboarding automation. | Proxmox VE, VMware Workstation, Server 2025, Win 11 Pro, AD DS, DNS, GPO, PowerShell, Pi-hole, VirtIO, Memtest86+ |
 
 ---
 
@@ -41,6 +41,9 @@ homelab/
 ├── README.md                    # Overview and project index
 └── proxmox-ad-dc/               # AD DS/DNS Domain Controller + Win 11 Pro client
     ├── README.md                # Specs, collapsible build walkthroughs, and RCA log
+    ├── scripts/                 # PowerShell AD onboarding automation & sample CSV
+    │   ├── New-LabUsers.ps1
+    │   └── users.csv
     └── assets/
         └── images/              # Screenshots and diagnostic captures
 ```
