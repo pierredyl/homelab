@@ -42,17 +42,14 @@ Self-hosted infrastructure lab running on **Proxmox VE** and **Microsoft Entra I
 homelab/
 ├── README.md                    # Overview and project index
 ├── proxmox-ad-dc/               # Project 1: On-prem AD DS/DNS DC + Win 11 client + PowerShell
-│   ├── README.md                # Specs, collapsible build walkthroughs, and RCA log
+│   ├── README.md                # Project details and walkthrough
 │   ├── scripts/                 # PowerShell AD onboarding automation & sample CSV
 │   │   ├── New-LabUsers.ps1
 │   │   └── users.csv
 │   └── assets/
 │       └── images/              # Screenshots and diagnostic captures
 └── entra-hybrid-sync/           # Project 2: Hybrid AD -> Microsoft Entra ID (Cloud Sync)
-    ├── README.md                # Architecture, subdomain TXT verification, gMSA & agent setup
-    └── assets/
-        └── images/              # Redacted screenshots and troubleshooting captures
+    ├── README.md                # Project details and walkthrough
 ```
 
-> [!TIP]
-> Passwords, secrets, and raw notes (`raw/`) are excluded from this repository.
+
