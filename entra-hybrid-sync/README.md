@@ -4,6 +4,8 @@
 
 `Status: Active` · `Prerequisite:` [`proxmox-ad-dc`](../proxmox-ad-dc/README.md) · `Domain: lab.dylanpierre.com`
 
+[Topology](#topology--specs) · [Walkthrough](#walkthrough) · [Troubleshooting](#troubleshooting)
+
 Extending [`proxmox-ad-dc/`](../proxmox-ad-dc/README.md) into hybrid identity with **Microsoft Entra ID** and **Entra Cloud Sync**: Cloudflare subdomain verification, gMSA agent deployment, OU-scoped user/group sync, and Microsoft Entra hybrid join on `Win11-Client-1`.
 
 ## Topology & Specs
@@ -315,8 +317,7 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 <details>
 <summary><strong>IE Enhanced Security Blocked Embedded Sign-In (<code>login.live.com</code>)</strong></summary>
 
-← [Agent Authentication](#s2-step2)
-
+- **Section:** [Agent Authentication](#s2-step2)
 - **Symptom:** Launching the Entra Provisioning Agent sign-in dialog on Windows Server 2025 triggered an Internet Explorer warning stating `https://login.live.com` was blocked by **Internet Explorer Enhanced Security Configuration**.
 - **Cause:** Windows Server enables IE Enhanced Security Configuration by default for administrators, which restricts embedded webview sign-in prompts used by legacy/installer wizards.
 - **Fix:** Trusted the Microsoft authentication endpoint (or added it to Trusted Sites during agent setup) so the wizard's sign-in dialog could load cleanly.
@@ -327,8 +328,7 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 <details>
 <summary><strong>Agent Registration Failed with <code>AADSTS50020</code> Using Personal Microsoft Account</strong></summary>
 
-← [Agent Authentication](#s2-step2)
-
+- **Section:** [Agent Authentication](#s2-step2)
 - **Symptom:** Signing into the Provisioning Agent wizard with the tenant owner's personal Gmail-backed Microsoft Account (`pierredhomelab@gmail.com`) failed with:
   ```text
   AADSTS50020: User account 'pierredhomelab@gmail.com' from identity provider 'live.com'
@@ -344,8 +344,7 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 <details>
 <summary><strong>Device Provision on Demand Skipped with <code>JoinNotFound</code> (<code>WIN11-CLIENT-1</code>)</strong></summary>
 
-← [Hybrid Join Troubleshooting](#s4-step3)
-
+- **Section:** [Hybrid Join Troubleshooting](#s4-step3)
 - **Symptom:** Running **Provision on demand → Device** for `WIN11-CLIENT-1` initially failed because `Lab/Workstations` was not scoped yet. After adding `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` to the scoping filters and retrying, it passed **Import computer** and **Determine if computer is in scope**, but hit the same **`SkipReason: JoinNotFound`** skip again:
   ```text
   No action required. Device '9ff6a22b-d0b4-45b6-8033-592bbfe4e631' is not a newly discovered entry
@@ -357,3 +356,5 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 - **Fix:** Booted and signed into `WIN11-CLIENT-1` so Windows read the new SCP from `ADDC1` and stamped `userCertificate` onto its AD computer object, then re-ran **Provision on demand → Device**. Cloud Sync immediately provisioned `Win11-Client-1` with `deviceTrustType: ServerAd` and `userCertificate` populated, and the device appeared under **Entra ID → Devices → All devices** as **Microsoft Entra hybrid joined**.
 
 </details>
+
+Previous: [← Proxmox VE Active Directory Domain Controller](../proxmox-ad-dc/README.md)

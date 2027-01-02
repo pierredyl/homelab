@@ -4,6 +4,8 @@
 
 `Status: Complete` · `Domain: lab.dylanpierre.com` · `Hosts: ADDC1, Win11-Client-1`
 
+[Topology](#topology--specs) · [Walkthrough](#walkthrough) · [Troubleshooting](#troubleshooting)
+
 On-premises Active Directory lab on **Proxmox VE** (**Windows Server 2025**) paired with a bridged **Windows 11 Pro** client on **VMware Workstation Pro**, including Group Policy hardening and PowerShell user onboarding ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1)).
 
 ## Topology & Specs
@@ -345,8 +347,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 <details>
 <summary><strong>Windows Setup Boot Failures (Corrupted ISO Upload)</strong></summary>
 
-← [OS Install](#s1-step1)
-
+- **Section:** [OS Install](#s1-step1)
 - **Symptom:** VM failed to boot into Windows Setup from the uploaded ISO.
 - **Investigation:** Hardware tweaks did nothing. File hashes between the PC and Proxmox node did not match, even after re-uploading.
 - **Cause:** Corruption during upload to the Proxmox node (later explained by faulty host RAM in [Issue 3](#issue-3)).
@@ -358,8 +359,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 <details>
 <summary><strong>No Disks Visible in Windows Setup</strong></summary>
 
-← [OS Install](#s1-step1)
-
+- **Section:** [OS Install](#s1-step1)
 - **Symptom:** No storage devices appeared during disk selection despite an attached 60 GB disk.
 - **Cause:** Windows Setup lacks native **VirtIO SCSI** drivers.
 - **Fix:** Mounted `virtio-win-0.1.302.iso` and loaded `D:\amd64\2k25\viostor.inf`, exposing `Disk 0`.
@@ -370,8 +370,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 <details>
 <summary><strong>Mid-Install Crashes (<code>0x80070570</code>): Bad Host RAM</strong></summary>
 
-← [OS Install](#s1-step1) · [Client Setup](#s2-step1)
-
+- **Section:** [OS Install](#s1-step1) · [Client Setup](#s2-step1)
 - **Symptom:** Windows Server Setup crashed repeatedly while applying the OS image.
 - **Investigation:**
   1. Checked Windows Panther logs (`X:\Windows\Panther\setuperr.log`, `setupact.log`, and `C:\$WINDOWS.~BT\Sources\Panther\setuperr.log`):
@@ -402,8 +401,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 <details>
 <summary><strong>No Network Connectivity Post-Install (<code>ADDC1</code>)</strong></summary>
 
-← [Guest Tools](#s1-step2)
-
+- **Section:** [Guest Tools](#s1-step2)
 - **Symptom:** No network access and no NIC shown under Network Adapters after install.
 - **Cause:** Missing VirtIO NIC (`NetKVM`) driver.
 - **Fix:** Ran `virtio-win-guest-tools`; network came up immediately.
@@ -414,8 +412,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 <details>
 <summary><strong>Split-Horizon DNS Collision (Pi-hole → Cloudflare)</strong></summary>
 
-← [Client DNS](#s2-step3)
-
+- **Section:** [Client DNS](#s2-step3)
 - **Symptom:** `Win11-Client-1` could not locate a Domain Controller for `lab.dylanpierre.com`.
 - **Investigation:** `nslookup lab.dylanpierre.com` hit **Pi-hole (`192.168.0.196`)** and returned public Cloudflare proxy IPs instead of `ADDC1`:
 
@@ -430,8 +427,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 <details>
 <summary><strong>UAC Elevation Failed After Creating <code>Workstation Admins</code> GPO</strong></summary>
 
-← [Workstation Admin GPO](#s3-step1)
-
+- **Section:** [Workstation Admin GPO](#s3-step1)
 - **Symptom:** After creating and linking `Workstations - Local Administrators` to `Lab/Workstations`, initial UAC elevation on `WIN11-CLIENT-1` failed for `dylan-adm`.
 - **Investigation:** Ran `net localgroup administrators` on `WIN11-CLIENT-1`: `ADLAB\Workstation Admins` was not yet listed (only `ADLAB\Domain Admins`, `Administrator`, and the local OOBE account `WIN01`, which also surfaced that `WIN01` still held local admin rights).
 - **Cause:** `WIN11-CLIENT-1` had not pulled the new computer-scoped Group Policy yet (background refresh defaults to ~90 minutes or system startup).
@@ -443,8 +439,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 <details>
 <summary><strong>Access Denied in Local Users and Groups (<code>lusrmgr.msc</code>) as <code>dylan-adm</code></strong></summary>
 
-← [Break-Glass Admin](#s3-step2)
-
+- **Section:** [Break-Glass Admin](#s3-step2)
 - **Symptom:** Attempting to set the password on `Administrator` and disable `WIN01` in `lusrmgr.msc` while signed in as `dylan-adm` returned *"Access is denied"*, even though `ADLAB\Workstation Admins` was present in local `Administrators` and `whoami /groups` showed the group enabled in elevated PowerShell.
 - **Cause:** The active desktop session still held a pre-refresh logon/elevation context from before the GPO local group change took effect (and `lusrmgr.msc` launched via `Win + R` opens non-elevated under UAC).
 - **Fix:** Restarted `WIN11-CLIENT-1` and signed back in as `dylan-adm` to establish a fresh logon token; `lusrmgr.msc` then permitted enabling `Administrator` and disabling `WIN01`.
@@ -455,10 +450,11 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 <details>
 <summary><strong><code>-CreateMissingGroups</code> Skipped Group Creation on Already-Created Users</strong></summary>
 
-← [Running New-LabUsers.ps1](#s4-step4)
-
+- **Section:** [Running New-LabUsers.ps1](#s4-step4)
 - **Symptom:** After running `.\New-LabUsers.ps1` without `-CreateMissingGroups` (which created all 5 users with warnings for missing groups), re-running with `-CreateMissingGroups` skipped all 5 users and never created `GG-Engineering`, `GG-Finance`, `GG-HR`, or `GG-Operations`.
 - **Cause:** The script skips any `SamAccountName` that already exists (`if ($null -ne $existingUser) { continue }`) to avoid touching existing accounts on re-runs, which means it exits the loop before reaching the group-creation step.
 - **Fix / Note:** Deleted the 5 newly created test accounts and re-ran `.\New-LabUsers.ps1 -CreateMissingGroups`, which created all 4 missing groups and all 5 users with `0` warnings. *(A future improvement would be adding a separate flag to sync missing groups for existing accounts without recreating the user.)*
 
 </details>
+
+Next: [Hybrid Identity: On-Premises AD to Microsoft Entra ID →](../entra-hybrid-sync/README.md)
