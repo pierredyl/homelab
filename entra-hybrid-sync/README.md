@@ -2,11 +2,9 @@
 
 # Hybrid Identity: On-Premises AD to Microsoft Entra ID (`Cloud Sync`)
 
-`Status: Active (Phases 1–4 complete)` · `Prerequisite:` [`proxmox-ad-dc`](../proxmox-ad-dc/README.md) · `Domain: lab.dylanpierre.com`
+`Status: Active` · `Prerequisite:` [`proxmox-ad-dc`](../proxmox-ad-dc/README.md) · `Domain: lab.dylanpierre.com`
 
-Walkthrough for extending my on-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)) into a hybrid identity setup with **Microsoft Entra ID** using **Microsoft Entra Cloud Sync**. Covers verifying the lab subdomain in Cloudflare, deploying the provisioning agent under a gMSA, scoping sync to keep on-prem admins isolated, enabling Microsoft Entra hybrid join on `Win11-Client-1`, and troubleshooting the issues hit along the way.
-
----
+Extending [`proxmox-ad-dc/`](../proxmox-ad-dc/README.md) into hybrid identity with **Microsoft Entra ID** and **Entra Cloud Sync**: Cloudflare subdomain verification, gMSA agent deployment, OU-scoped user/group sync, and Microsoft Entra hybrid join on `Win11-Client-1`.
 
 ## Topology & Specs
 
@@ -56,15 +54,13 @@ flowchart TB
 
 </details>
 
----
-
 ## Walkthrough
 
-<details>
-<summary><strong>Phase 1: Tenant Prep &amp; Subdomain Verification (<code>lab.dylanpierre.com</code>)</strong></summary>
+<details open>
+<summary><strong>Tenant Prep &amp; Subdomain Verification (<code>lab.dylanpierre.com</code>)</strong></summary>
 
-<a id="phase1-step1"></a>
-### 1. Tenant Access & Custom Domain Setup
+<a id="s1-step1"></a>
+### Tenant Access & Custom Domain Setup
 
 1. Enabled **Access management for Azure resources** on the tenant so the tenant owner account can manage subscriptions and directory resources cleanly.
 
@@ -74,10 +70,8 @@ flowchart TB
 
    <img src="./assets/images/02-entra-custom-domains-initial.png" alt="Entra ID Custom Domain Names Showing Default onmicrosoft.com Domain" width="650" />
 
----
-
-<a id="phase1-step2"></a>
-### 2. Verifying `lab.dylanpierre.com` via Cloudflare DNS
+<a id="s1-step2"></a>
+### Verifying `lab.dylanpierre.com` via Cloudflare DNS
 
 To keep my real personal domain (`dylanpierre.com`) separate from the homelab while still letting on-prem `@lab.dylanpierre.com` users sync 1-to-1 into Entra ID, I added **only the `lab.dylanpierre.com` subdomain** as a custom domain:
 
@@ -97,10 +91,10 @@ To keep my real personal domain (`dylanpierre.com`) separate from the homelab wh
 </details>
 
 <details>
-<summary><strong>Phase 2: Cloud Sync Agent &amp; gMSA Setup</strong></summary>
+<summary><strong>Cloud Sync Agent &amp; gMSA Setup</strong></summary>
 
-<a id="phase2-step1"></a>
-### 1. Downloading & Installing the Provisioning Agent
+<a id="s2-step1"></a>
+### Downloading & Installing the Provisioning Agent
 
 1. In the **Microsoft Entra admin center** (`Entra ID → Entra Connect → Cloud sync → Agents`), downloaded the on-premises provisioning agent on my main workstation and copied the installer over to `ADDC1` so I wouldn't have to browse the web or sign into cloud portals from the Domain Controller's browser.
 
@@ -110,10 +104,8 @@ To keep my real personal domain (`dylanpierre.com`) separate from the homelab wh
 
    <img src="./assets/images/07-provisioning-agent-setup-start.png" alt="Microsoft Entra Provisioning Agent Package Setup" width="450" />
 
----
-
-<a id="phase2-step2"></a>
-### 2. Authenticating the Agent with a Dedicated `Hybrid Identity Administrator`
+<a id="s2-step2"></a>
+### Authenticating the Agent with a Dedicated `Hybrid Identity Administrator`
 
 During the **Connect Microsoft Entra ID** step of the configuration wizard, I ran into two blockers before authentication succeeded:
 
@@ -141,10 +133,8 @@ To resolve `AADSTS50020` using least privilege:
 
    <img src="./assets/images/13-agent-retry-entra-sync-admin.png" alt="Re-authenticating Provisioning Agent with entra-sync-admin" width="550" />
 
----
-
-<a id="phase2-step3"></a>
-### 3. Configuring the gMSA Service Account & Linking `lab.dylanpierre.com`
+<a id="s2-step3"></a>
+### Configuring the gMSA Service Account & Linking `lab.dylanpierre.com`
 
 1. On **Configure Service Account**, selected **Create gMSA** and provided one-time on-premises Domain Admin credentials (`Administrator@lab.dylanpierre.com`). Using a **Group Managed Service Account (gMSA)** keeps the sync service isolated from human accounts, blocks interactive logins, and lets Active Directory automatically generate and rotate a 240-byte random password every 30 days. The Domain Admin credentials are only used once to create the gMSA and are not stored by the agent.
 
@@ -158,10 +148,8 @@ To resolve `AADSTS50020` using least privilege:
 
    <img src="./assets/images/16-agent-confirm-configuration-summary.png" alt="Confirming Provisioning Agent Configuration Summary" width="550" />
 
----
-
-<a id="phase2-step4"></a>
-### 4. Verifying Agent Health (`services.msc` & Entra Admin Center)
+<a id="s2-step4"></a>
+### Verifying Agent Health (`services.msc` & Entra Admin Center)
 
 1. Opened **Services (`services.msc`)** on `ADDC1` and confirmed both Cloud Sync services were **Running** (`Automatic (Delayed Start)`), with **Microsoft Azure AD Connect Provisioning Agent** running specifically under the auto-created gMSA (`lab.dylanpierre.com\pGMSA_4b14652b$`):
 
@@ -174,10 +162,10 @@ To resolve `AADSTS50020` using least privilege:
 </details>
 
 <details>
-<summary><strong>Phase 3: Admin Isolation &amp; User/Group Sync</strong></summary>
+<summary><strong>Admin Isolation &amp; User/Group Sync</strong></summary>
 
-<a id="phase3-step1"></a>
-### 1. Design Considerations: AD vs. Entra ID + Intune &amp; Same Sign-On vs. SSO
+<a id="s3-step1"></a>
+### Design Considerations: AD vs. Entra ID + Intune &amp; Same Sign-On vs. SSO
 
 Before finalizing the sync configuration, I reviewed how on-premises Active Directory fits alongside **Microsoft Entra ID** and **Microsoft Intune** in real-world environments, specifically when to use one over the other, or both:
 
@@ -186,10 +174,8 @@ Before finalizing the sync configuration, I reviewed how on-premises Active Dire
 - **Existing infrastructure:** Established organizations often have years of AD objects, permissions, and GPOs already in place, making cloud adoption a phased hybrid migration rather than an overnight cutover, which this lab models on a smaller scale.
 - **Same Sign-On vs. Single Sign-On (SSO):** Syncing AD users to Entra ID with Password Hash Sync establishes a hybrid identity with **Same Sign-On**, where employees use the same username and password across local workstations and cloud apps like Word and Teams, while still signing into cloud apps separately. True **Single Sign-On (SSO)** (where signing into an office workstation automatically signs the user into cloud apps) comes when the device itself is **Microsoft Entra Hybrid Joined** or **Microsoft Entra Joined**.
 
----
-
-<a id="phase3-step2"></a>
-### 2. Restructuring AD OUs to Isolate On-Prem Admins (`Lab/Admin`)
+<a id="s3-step2"></a>
+### Restructuring AD OUs to Isolate On-Prem Admins (`Lab/Admin`)
 
 Following **Microsoft's Enterprise Access Model**, I wanted to keep on-premises administration strictly separated from cloud administration by syncing only standard users and department groups while keeping on-prem admin identities (`dylan-adm`) and admin groups (`Workstation Admins`) out of Entra ID.
 
@@ -200,10 +186,8 @@ Following **Microsoft's Enterprise Access Model**, I wanted to keep on-premises 
 
 3. Checked for GPO impact before and after moving the objects. Normally, moving AD objects between OUs needs careful review because GPO inheritance or scripts can change; in this setup, nothing breaks because `Workstations - Local Administrators` is a **computer-scoped** GPO linked to `Lab/Workstations` that references `ADLAB\Workstation Admins` by group/SID (not OU path), and no user-scoped GPOs are linked to `Lab/Users`.
 
----
-
-<a id="phase3-step3"></a>
-### 3. Creating &amp; Scoping the Cloud Sync Configuration
+<a id="s3-step3"></a>
+### Creating &amp; Scoping the Cloud Sync Configuration
 
 1. In **Microsoft Entra admin center → Entra Connect → Cloud sync → Configurations**, clicked **+ New configuration → AD to Microsoft Entra ID sync**.
 
@@ -217,10 +201,8 @@ Following **Microsoft's Enterprise Access Model**, I wanted to keep on-premises 
 
    <img src="./assets/images/21-entra-cloud-sync-scoping-filters.png" alt="Configuring Cloud Sync OU Scoping Filters for Lab Users and Lab Groups" width="650" />
 
----
-
-<a id="phase3-step4"></a>
-### 4. Validating with Provision on Demand &amp; Enabling Sync
+<a id="s3-step4"></a>
+### Validating with Provision on Demand &amp; Enabling Sync
 
 Before enabling full synchronization, I tested the scoping and provisioning pipeline against a single in-scope standard user:
 
@@ -242,10 +224,8 @@ Before enabling full synchronization, I tested the scoping and provisioning pipe
 
    <img src="./assets/images/24-entra-cloud-sync-review-enable-config.png" alt="Review and Enable Cloud Sync Configuration Summary" width="480" />
 
----
-
-<a id="phase3-step5"></a>
-### 5. Verifying Synced Users &amp; Department Groups in Entra ID
+<a id="s3-step5"></a>
+### Verifying Synced Users &amp; Department Groups in Entra ID
 
 After enabling Cloud Sync and waiting for the initial sync cycle to finish, I confirmed both user and group objects landed cleanly in Entra ID with on-prem admin accounts excluded:
 
@@ -263,10 +243,10 @@ After enabling Cloud Sync and waiting for the initial sync cycle to finish, I co
 </details>
 
 <details>
-<summary><strong>Phase 4: Hybrid Join &amp; Device Sync (<code>WIN11-CLIENT-1</code>)</strong></summary>
+<summary><strong>Hybrid Join &amp; Device Sync (<code>WIN11-CLIENT-1</code>)</strong></summary>
 
-<a id="phase4-step1"></a>
-### 1. Checking &amp; Creating the Forest Service Connection Point (SCP) on `ADDC1`
+<a id="s4-step1"></a>
+### Checking &amp; Creating the Forest Service Connection Point (SCP) on `ADDC1`
 
 Domain-joined Windows workstations use an Active Directory **Service Connection Point (SCP)** object in the Configuration partition (`CN=62a0ff2e-97b9-4513-943f-0d221bd30080`) to discover which Microsoft Entra tenant owns the forest. Because this lab uses Entra Cloud Sync rather than the older Entra Connect Sync wizard, the SCP had to be created manually using Microsoft's `ConfigureSCP.ps1` script:
 
@@ -288,10 +268,8 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 
    <img src="./assets/images/29-ps-verify-scp-configured.png" alt="Confirming azureADId and azureADName Keywords on Active Directory SCP" width="650" />
 
----
-
-<a id="phase4-step2"></a>
-### 2. Enabling Device Sync &amp; Scoping `Lab/Workstations`
+<a id="s4-step2"></a>
+### Enabling Device Sync &amp; Scoping `Lab/Workstations`
 
 1. Opened **Microsoft Entra admin center → Entra Connect → Cloud sync → `lab.dylanpierre.com` → Properties → Basics → Edit**.
 2. Checked **Enable device sync** (alongside **Enable password hash sync**) and tightened the **Accidental deletion threshold** from the default `500` down to **`5`** so the guardrail is actually meaningful for a small homelab, then clicked **Apply**:
@@ -310,10 +288,8 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 
 4. Initial provisioning failed because `Lab/Workstations` was not in the scoping list yet. I added `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` under **Scoping filters** (keeping `Lab/Admin/{Users,Groups}` excluded) and retried.
 
----
-
-<a id="phase4-step3"></a>
-### 3. Troubleshooting `JoinNotFound` (`userCertificate`) &amp; Verifying Hybrid Join
+<a id="s4-step3"></a>
+### Troubleshooting `JoinNotFound` (`userCertificate`) &amp; Verifying Hybrid Join
 
 1. Even after adding `Lab/Workstations` to the scoping filters, re-running **Provision on demand → Device** for `CN=WIN11-CLIENT-1,OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` hit the same **`SkipReason: JoinNotFound`** skip after passing **Import computer** and **Determine if computer is in scope** ([Issue 3](#issue-3)):
 
@@ -333,15 +309,13 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 
 </details>
 
----
-
 ## Troubleshooting
 
 <a id="issue-1"></a>
 <details>
-<summary><strong>Issue 1:</strong> IE Enhanced Security Configuration Blocked Embedded Sign-In (<code>login.live.com</code>) (<em>Phase 2</em>)</summary>
+<summary><strong>IE Enhanced Security Blocked Embedded Sign-In (<code>login.live.com</code>)</strong></summary>
 
-← [Phase 2, Step 2](#phase2-step2)
+← [Agent Authentication](#s2-step2)
 
 - **Symptom:** Launching the Entra Provisioning Agent sign-in dialog on Windows Server 2025 triggered an Internet Explorer warning stating `https://login.live.com` was blocked by **Internet Explorer Enhanced Security Configuration**.
 - **Cause:** Windows Server enables IE Enhanced Security Configuration by default for administrators, which restricts embedded webview sign-in prompts used by legacy/installer wizards.
@@ -351,9 +325,9 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 
 <a id="issue-2"></a>
 <details>
-<summary><strong>Issue 2:</strong> Agent Registration Failed with <code>AADSTS50020</code> Using Personal Microsoft Account (<em>Phase 2</em>)</summary>
+<summary><strong>Agent Registration Failed with <code>AADSTS50020</code> Using Personal Microsoft Account</strong></summary>
 
-← [Phase 2, Step 2](#phase2-step2)
+← [Agent Authentication](#s2-step2)
 
 - **Symptom:** Signing into the Provisioning Agent wizard with the tenant owner's personal Gmail-backed Microsoft Account (`pierredhomelab@gmail.com`) failed with:
   ```text
@@ -368,9 +342,9 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 
 <a id="issue-3"></a>
 <details>
-<summary><strong>Issue 3:</strong> Device Provision on Demand Skipped with <code>JoinNotFound</code> (<code>WIN11-CLIENT-1</code>) (<em>Phase 4</em>)</summary>
+<summary><strong>Device Provision on Demand Skipped with <code>JoinNotFound</code> (<code>WIN11-CLIENT-1</code>)</strong></summary>
 
-← [Phase 4, Step 3](#phase4-step3)
+← [Hybrid Join Troubleshooting](#s4-step3)
 
 - **Symptom:** Running **Provision on demand → Device** for `WIN11-CLIENT-1` initially failed because `Lab/Workstations` was not scoped yet. After adding `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` to the scoping filters and retrying, it passed **Import computer** and **Determine if computer is in scope**, but hit the same **`SkipReason: JoinNotFound`** skip again:
   ```text

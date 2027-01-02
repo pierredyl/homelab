@@ -4,9 +4,7 @@
 
 `Status: Complete` · `Domain: lab.dylanpierre.com` · `Hosts: ADDC1, Win11-Client-1`
 
-Build guide and troubleshooting log for my on-premises Active Directory lab: an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** paired with an on-demand **Windows 11 Pro** client in **VMware Workstation Pro** bridged onto the same LAN. Covers initial VM deployment, DNS and domain join, workstation Group Policy hardening, PowerShell user onboarding ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1)), and the hardware and configuration issues hit along the way.
-
----
+On-premises Active Directory lab on **Proxmox VE** (**Windows Server 2025**) paired with a bridged **Windows 11 Pro** client on **VMware Workstation Pro**, including Group Policy hardening and PowerShell user onboarding ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1)).
 
 ## Topology & Specs
 
@@ -50,19 +48,15 @@ flowchart TB
 | **AD Role / OU** | Forest `lab.dylanpierre.com` (`ADLAB`) | `Lab/Workstations` |
 | **Tools / Notes** | QEMU Agent + `virtio-win` `v0.1.302` | Local `Administrator` enabled; `WIN01` disabled |
 
-*Passwords and DSRM credentials are kept out of this repo.*
-
 </details>
-
----
 
 ## Walkthrough
 
-<details>
-<summary><strong>Phase 1: Domain Controller (<code>ADDC1</code>)</strong></summary>
+<details open>
+<summary><strong>Domain Controller Setup (<code>ADDC1</code>)</strong></summary>
 
-<a id="phase1-step1"></a>
-### 1. OS Install & VirtIO Storage Driver
+<a id="s1-step1"></a>
+### OS Install & VirtIO Storage Driver
 
 Configured the VM with **VirtIO SCSI Single** (`Discard` enabled) and mounted [`virtio-win-0.1.302.iso`](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso) so Windows Setup could detect the virtual disk.
 
@@ -78,10 +72,8 @@ Configured the VM with **VirtIO SCSI Single** (`Discard` enabled) and mounted [`
 
    <img src="./assets/images/03-disk-partition-layout.png" alt="Windows Server Disk Partition Layout" width="600" />
 
----
-
-<a id="phase1-step2"></a>
-### 2. Guest Tools, Snapshot & Updates
+<a id="s1-step2"></a>
+### Guest Tools, Snapshot & Updates
 
 1. Installed **QEMU Guest Agent** (`qemu-ga-x86_64`).
 2. Installed **`virtio-win-guest-tools`** (VirtIO NIC, ballooning, and display drivers; see [Issue 4](#issue-4)).
@@ -91,9 +83,7 @@ Configured the VM with **VirtIO SCSI Single** (`Discard` enabled) and mounted [`
 
 4. Installed all Windows Updates (including optional updates).
 
----
-
-### 3. Static IP & DHCP Reservation
+### Static IP & DHCP Reservation
 
 1. Assigned static IPv4 `192.168.0.23/24` with gateway `192.168.0.1`.
 
@@ -103,9 +93,7 @@ Configured the VM with **VirtIO SCSI Single** (`Discard` enabled) and mounted [`
 
    <img src="./assets/images/06-router-dhcp-reservation.png" alt="Router DHCP Reservation" width="600" />
 
----
-
-### 4. AD DS & DNS Promotion
+### AD DS & DNS Promotion
 
 1. Installed **Active Directory Domain Services** and **DNS Server** roles via Server Manager.
 
@@ -124,17 +112,17 @@ Configured the VM with **VirtIO SCSI Single** (`Discard` enabled) and mounted [`
 </details>
 
 <details>
-<summary><strong>Phase 2: Windows 11 Client &amp; Domain Join</strong></summary>
+<summary><strong>Windows 11 Client &amp; Domain Join</strong></summary>
 
-<a id="phase2-step1"></a>
-### 1. Why Run the Client on VMware Workstation?
+<a id="s2-step1"></a>
+### Why Run the Client on VMware Workstation?
 
-After removing the bad RAM stick in Phase 1 ([Issue 3](#issue-3)), the Proxmox node (`Interface`) is down to 8 GB RAM. Running both `ADDC1` and a 4 GB Windows 11 client on 8 GB risks host OOM crashes.
+After removing the bad RAM stick during the DC install ([Issue 3](#issue-3)), the Proxmox node (`Interface`) is down to 8 GB RAM. Running both `ADDC1` and a 4 GB Windows 11 client on 8 GB risks host OOM crashes.
 
 - **`ADDC1`** stays always-on on Proxmox (`Interface`).
 - **`Win11-Client-1`** runs on-demand on the main PC via **VMware Workstation Pro** in **Bridged** mode, putting it directly on `192.168.0.0/24` alongside `ADDC1`.
 
-### 2. Provisioning & Patching `Win11-Client-1`
+### Provisioning & Patching `Win11-Client-1`
 
 1. Created `Win11-Client-1` (`4 vCPU`, `4096 MB RAM`, `64 GB Split Disk`, `Bridged (Automatic)`).
 
@@ -148,10 +136,8 @@ After removing the bad RAM stick in Phase 1 ([Issue 3](#issue-3)), the Proxmox n
 
    <img src="./assets/images/13-win11-client-updates.png" alt="Windows 11 Client Updates" width="600" />
 
----
-
-<a id="phase2-step3"></a>
-### 3. Client-Level DNS Configuration
+<a id="s2-step3"></a>
+### Client-Level DNS Configuration
 
 `Win11-Client-1` pulled `192.168.0.38/24` via DHCP, but `nslookup lab.dylanpierre.com` queried **Pi-hole (`192.168.0.196`)** and resolved to Cloudflare instead of `ADDC1` ([Issue 5](#issue-5)).
 
@@ -175,9 +161,7 @@ Changed DNS at the **client NIC level** rather than router-wide DHCP so home dev
 
    <img src="./assets/images/19-connectivity-ping-test.png" alt="Ping 1.1.1.1 Connectivity Verification" width="600" />
 
----
-
-### 4. Domain Join Command (PowerShell)
+### Domain Join Command (PowerShell)
 
 Ran the domain join from an elevated PowerShell prompt on `Win11-Client-1`:
 
@@ -187,10 +171,8 @@ Add-Computer -DomainName "lab.dylanpierre.com" -Credential (Get-Credential) -Res
 
 <img src="./assets/images/20-powershell-domain-join.png" alt="PowerShell Domain Join Command" width="650" />
 
----
-
-<a id="phase2-step5"></a>
-### 5. Domain Authentication Verification & Hardening Goals
+<a id="s2-step5"></a>
+### Domain Authentication Verification & Hardening Goals
 
 1. Created a standard domain user account (`dpierre@lab.dylanpierre.com` / `ADLAB\dpierre`) under `lab.dylanpierre.com/Lab/Users` with *"User must change password at next logon"* enabled.
 
@@ -200,7 +182,7 @@ Add-Computer -DomainName "lab.dylanpierre.com" -Credential (Get-Credential) -Res
 
    <img src="./assets/images/22-domain-signin-password-change-prompt.png" alt="Successful Domain Sign-In Prompting Password Change" width="600" />
 
-3. Since `WIN11-CLIENT-1` is meant to act as a **public/shared workstation**, testing showed three things I wanted to fix in **Phase 3**:
+3. Since `WIN11-CLIENT-1` is meant to act as a **public/shared workstation**, testing showed three things I wanted to lock down next:
    - Hide the last signed-in domain user on the login screen (Interactive Logon GPO).
    - Disable cached domain logins (`0`) so nobody can sign in with cached credentials if `ADDC1` is down *(requires a working local admin account first)*.
    - Automatically remove old local user profile folders so user sign-ins don't fill up the drive.
@@ -208,10 +190,10 @@ Add-Computer -DomainName "lab.dylanpierre.com" -Credential (Get-Credential) -Res
 </details>
 
 <details>
-<summary><strong>Phase 3: Workstation Admin &amp; Hardening GPOs</strong></summary>
+<summary><strong>Workstation Admin &amp; Hardening GPOs</strong></summary>
 
-<a id="phase3-step1"></a>
-### 1. Delegating Local Admin Rights on Workstations
+<a id="s3-step1"></a>
+### Delegating Local Admin Rights on Workstations
 
 I wanted an admin account for managing `WIN11-CLIENT-1` without ever using **Domain Admin** on a client machine (to avoid exposing Domain Admin credentials on a workstation). Instead, I set up a workstation admin group and pushed it through Group Policy:
 
@@ -232,10 +214,8 @@ I wanted an admin account for managing `WIN11-CLIENT-1` without ever using **Dom
 
    <img src="./assets/images/26-client-gpupdate-local-administrators-verify.png" alt="PowerShell gpupdate and Local Administrators Verification" width="650" />
 
----
-
-<a id="phase3-step2"></a>
-### 2. Securing the Local Break-Glass Administrator Account
+<a id="s3-step2"></a>
+### Securing the Local Break-Glass Administrator Account
 
 Before turning off cached domain logins, I cleaned up the local accounts on `WIN11-CLIENT-1` so there is one dedicated local `Administrator` account left for offline recovery:
 
@@ -251,10 +231,8 @@ Before turning off cached domain logins, I cleaned up the local accounts on `WIN
 
    <img src="./assets/images/29-local-administrator-breakglass-login.png" alt="Successful Local Break-Glass Login with .\Administrator" width="550" />
 
----
-
-<a id="phase3-step3"></a>
-### 3. Public-Workstation Hardening GPO (`Public Workstations - Hardening`)
+<a id="s3-step3"></a>
+### Public-Workstation Hardening GPO (`Public Workstations - Hardening`)
 
 With the local `Administrator` account verified, I created and linked **`Public Workstations - Hardening`** to `Lab/Workstations` in **Group Policy Management (`gpmc.msc`)** for the three public-workstation rules:
 
@@ -280,10 +258,10 @@ Confirmed **`Public Workstations - Hardening`** applied alongside `Workstations 
 </details>
 
 <details>
-<summary><strong>Phase 4: PowerShell User Onboarding (<code>New-LabUsers.ps1</code>)</strong></summary>
+<summary><strong>PowerShell User Onboarding (<code>New-LabUsers.ps1</code>)</strong></summary>
 
-<a id="phase4-step1"></a>
-### 1. Script Overview & How It Works
+<a id="s4-step1"></a>
+### Script Overview & How It Works
 
 I put together [`scripts/New-LabUsers.ps1`](./scripts/New-LabUsers.ps1) to create AD users in bulk from a CSV ([`scripts/users.csv`](./scripts/users.csv)) instead of adding accounts one by one in ADUC.
 
@@ -296,10 +274,8 @@ I put together [`scripts/New-LabUsers.ps1`](./scripts/New-LabUsers.ps1) to creat
 - **User Provisioning Loop:** Moves through the CSV in a `foreach` loop wrapped in a per-row `try`/`catch` block (if one user fails, the error gets logged and the script keeps going through the rest of the CSV). Each row is trimmed and validated, existing accounts are skipped, and `$userParams` is built with `-ChangePasswordAtLogon $true`. If `-DryRun` is set, it makes no changes and logs what would have happened; otherwise it creates the user with `New-ADUser` and assigns their groups (creating missing groups in `Lab/Groups` if `-CreateMissingGroups` is passed).
 - **Summary & Log Export:** Exports `$results` to the timestamped CSV log and prints final `Total / Created / Warnings / Skipped / Failed / DryRun` counts to the console.
 
----
-
-<a id="phase4-step2"></a>
-### 2. Sample Onboarding Dataset (`scripts/users.csv`)
+<a id="s4-step2"></a>
+### Sample Onboarding Dataset (`scripts/users.csv`)
 
 Sample 5-user CSV (using classic writers/philosophers) to test default OU fallback, an explicit `TargetOU`, department group assignment (keeping standard users out of `Workstation Admins`), and missing-group warnings:
 
@@ -313,10 +289,8 @@ Sample 5-user CSV (using classic writers/philosophers) to test default OU fallba
 
 *Blank `TargetOU` cells default to `OU=Users,OU=Lab,DC=lab,DC=dylanpierre,DC=com`.*
 
----
-
-<a id="phase4-step3"></a>
-### 3. Creating `GG-IT` & Separating Daily vs. Admin Accounts
+<a id="s4-step3"></a>
+### Creating `GG-IT` & Separating Daily vs. Admin Accounts
 
 Before running the script, I created a **`GG-IT`** Global Security group in `Lab/Groups` through PowerShell. The goal for `GG-IT` is to hold IT employees for everyday department access (file shares, printers, apps), and having one pre-existing group also let me test how the script handles a mix of existing and missing groups:
 
@@ -342,10 +316,8 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 > [!TIP]
 > **Why I added `dpierre` to `GG-IT` and left `dylan-adm` out:** `dpierre` is my daily work account (web, email, normal shares), so keeping it separate from `dylan-adm` limits the blast radius if anything goes wrong during daily use, avoids leaving admin credentials sitting in memory, and keeps admin actions distinct in logs.
 
----
-
-<a id="phase4-step4"></a>
-### 4. Staging & Running `New-LabUsers.ps1` on `ADDC1`
+<a id="s4-step4"></a>
+### Staging & Running `New-LabUsers.ps1` on `ADDC1`
 
 1. Enabled **Remote Desktop (with NLA)** on `ADDC1` so I could connect from my workstation (`mstsc`) and copy `New-LabUsers.ps1` and `users.csv` into **`C:\Scripts\AD-Onboarding\`** (outside personal user folders and never in `SYSVOL`).
 
@@ -367,15 +339,13 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 </details>
 
----
-
 ## Troubleshooting
 
 <a id="issue-1"></a>
 <details>
-<summary><strong>Issue 1:</strong> Windows Setup Boot Failures (Corrupted ISO Upload) (<em>Phase 1</em>)</summary>
+<summary><strong>Windows Setup Boot Failures (Corrupted ISO Upload)</strong></summary>
 
-← [Phase 1, Step 1](#phase1-step1)
+← [OS Install](#s1-step1)
 
 - **Symptom:** VM failed to boot into Windows Setup from the uploaded ISO.
 - **Investigation:** Hardware tweaks did nothing. File hashes between the PC and Proxmox node did not match, even after re-uploading.
@@ -386,9 +356,9 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-2"></a>
 <details>
-<summary><strong>Issue 2:</strong> No Disks Visible in Windows Setup (<em>Phase 1</em>)</summary>
+<summary><strong>No Disks Visible in Windows Setup</strong></summary>
 
-← [Phase 1, Step 1](#phase1-step1)
+← [OS Install](#s1-step1)
 
 - **Symptom:** No storage devices appeared during disk selection despite an attached 60 GB disk.
 - **Cause:** Windows Setup lacks native **VirtIO SCSI** drivers.
@@ -398,9 +368,9 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-3"></a>
 <details>
-<summary><strong>Issue 3:</strong> Mid-Install Crashes (<code>0x80070570</code>): Bad Host RAM (<em>Phase 1 · Phase 2</em>)</summary>
+<summary><strong>Mid-Install Crashes (<code>0x80070570</code>): Bad Host RAM</strong></summary>
 
-← [Phase 1, Step 1](#phase1-step1) · [Phase 2, Step 1](#phase2-step1)
+← [OS Install](#s1-step1) · [Client Setup](#s2-step1)
 
 - **Symptom:** Windows Server Setup crashed repeatedly while applying the OS image.
 - **Investigation:**
@@ -430,9 +400,9 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-4"></a>
 <details>
-<summary><strong>Issue 4:</strong> No Network Connectivity Post-Install (<code>ADDC1</code>) (<em>Phase 1</em>)</summary>
+<summary><strong>No Network Connectivity Post-Install (<code>ADDC1</code>)</strong></summary>
 
-← [Phase 1, Step 2](#phase1-step2)
+← [Guest Tools](#s1-step2)
 
 - **Symptom:** No network access and no NIC shown under Network Adapters after install.
 - **Cause:** Missing VirtIO NIC (`NetKVM`) driver.
@@ -442,9 +412,9 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-5"></a>
 <details>
-<summary><strong>Issue 5:</strong> Split-Horizon DNS Collision (Pi-hole → Cloudflare) (<em>Phase 2</em>)</summary>
+<summary><strong>Split-Horizon DNS Collision (Pi-hole → Cloudflare)</strong></summary>
 
-← [Phase 2, Step 3](#phase2-step3)
+← [Client DNS](#s2-step3)
 
 - **Symptom:** `Win11-Client-1` could not locate a Domain Controller for `lab.dylanpierre.com`.
 - **Investigation:** `nslookup lab.dylanpierre.com` hit **Pi-hole (`192.168.0.196`)** and returned public Cloudflare proxy IPs instead of `ADDC1`:
@@ -458,9 +428,9 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-6"></a>
 <details>
-<summary><strong>Issue 6:</strong> UAC Elevation Failed After Creating <code>Workstation Admins</code> GPO (<em>Phase 3</em>)</summary>
+<summary><strong>UAC Elevation Failed After Creating <code>Workstation Admins</code> GPO</strong></summary>
 
-← [Phase 3, Step 1](#phase3-step1)
+← [Workstation Admin GPO](#s3-step1)
 
 - **Symptom:** After creating and linking `Workstations - Local Administrators` to `Lab/Workstations`, initial UAC elevation on `WIN11-CLIENT-1` failed for `dylan-adm`.
 - **Investigation:** Ran `net localgroup administrators` on `WIN11-CLIENT-1`: `ADLAB\Workstation Admins` was not yet listed (only `ADLAB\Domain Admins`, `Administrator`, and the local OOBE account `WIN01`, which also surfaced that `WIN01` still held local admin rights).
@@ -471,9 +441,9 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-7"></a>
 <details>
-<summary><strong>Issue 7:</strong> Access Denied in Local Users and Groups (<code>lusrmgr.msc</code>) as <code>dylan-adm</code> (<em>Phase 3</em>)</summary>
+<summary><strong>Access Denied in Local Users and Groups (<code>lusrmgr.msc</code>) as <code>dylan-adm</code></strong></summary>
 
-← [Phase 3, Step 2](#phase3-step2)
+← [Break-Glass Admin](#s3-step2)
 
 - **Symptom:** Attempting to set the password on `Administrator` and disable `WIN01` in `lusrmgr.msc` while signed in as `dylan-adm` returned *"Access is denied"*, even though `ADLAB\Workstation Admins` was present in local `Administrators` and `whoami /groups` showed the group enabled in elevated PowerShell.
 - **Cause:** The active desktop session still held a pre-refresh logon/elevation context from before the GPO local group change took effect (and `lusrmgr.msc` launched via `Win + R` opens non-elevated under UAC).
@@ -483,9 +453,9 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-8"></a>
 <details>
-<summary><strong>Issue 8:</strong> <code>-CreateMissingGroups</code> Skipped Group Creation on Already-Created Users (<em>Phase 4</em>)</summary>
+<summary><strong><code>-CreateMissingGroups</code> Skipped Group Creation on Already-Created Users</strong></summary>
 
-← [Phase 4, Step 4](#phase4-step4)
+← [Running New-LabUsers.ps1](#s4-step4)
 
 - **Symptom:** After running `.\New-LabUsers.ps1` without `-CreateMissingGroups` (which created all 5 users with warnings for missing groups), re-running with `-CreateMissingGroups` skipped all 5 users and never created `GG-Engineering`, `GG-Finance`, `GG-HR`, or `GG-Operations`.
 - **Cause:** The script skips any `SamAccountName` that already exists (`if ($null -ne $existingUser) { continue }`) to avoid touching existing accounts on re-runs, which means it exits the loop before reaching the group-creation step.
