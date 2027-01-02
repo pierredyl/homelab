@@ -17,7 +17,7 @@
 
 ## Overview
 
-This walkthrough documents extending my on-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)) into a hybrid identity setup with **Microsoft Entra ID**. I used **Microsoft Entra Cloud Sync** instead of the heavier traditional Entra Connect Sync server since the lightweight, cloud-managed agent fits better on an 8 GB Proxmox host. The guide covers verifying the lab subdomain, deploying the agent, scoping sync to keep on-prem admins isolated, enabling hybrid join on a Windows 11 client, and troubleshooting the issues hit along the way.
+This walkthrough documents extending my on-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)) into a hybrid identity setup with **Microsoft Entra ID** using **Microsoft Entra Cloud Sync**. The guide covers verifying the lab subdomain, deploying the agent, scoping sync to keep on-prem admins isolated, enabling hybrid join on a Windows 11 client, and troubleshooting the issues hit along the way.
 
 ---
 
@@ -324,18 +324,18 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 
    <img src="./assets/images/31-ps-get-adcomputer-win11-client-1-dn.png" alt="Querying DistinguishedName for WIN11-CLIENT-1 via PowerShell" width="650" />
 
-4. Initial provisioning failed because `Lab/Workstations` had intentionally been kept out of scope during Phase 3. Added `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` under **Scoping filters** and saved, keeping `Lab/Admin/{Users,Groups}` excluded.
+4. Initial provisioning failed because `Lab/Workstations` was not in the scoping list yet. I added `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` under **Scoping filters** (keeping `Lab/Admin/{Users,Groups}` excluded) and retried.
 
 ---
 
 <a id="phase4-step3"></a>
 ### 3. Troubleshooting `JoinNotFound` (`userCertificate`) &amp; Verifying Hybrid Join
 
-1. Re-running **Provision on demand → Device** for `CN=WIN11-CLIENT-1,OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` passed **Import computer** and **Determine if computer is in scope**, but skipped **Evaluate action to be performed** with **`SkipReason: JoinNotFound`** ([Issue 3](#issue-3)):
+1. Even after adding `Lab/Workstations` to the scoping filters, re-running **Provision on demand → Device** for `CN=WIN11-CLIENT-1,OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` hit the same **`SkipReason: JoinNotFound`** skip after passing **Import computer** and **Determine if computer is in scope** ([Issue 3](#issue-3)):
 
    <img src="./assets/images/32-entra-device-provision-joinnotfound-skipped.png" alt="Provision on Demand Skipping WIN11-CLIENT-1 with JoinNotFound" width="650" />
 
-2. Because `WIN11-CLIENT-1` is an on-demand VMware Workstation VM, it had not booted since the SCP was created, so Windows had not yet run `Automatic-Device-Join` to write its self-signed `userCertificate` attribute onto the AD computer object. After booting `WIN11-CLIENT-1` so it read the SCP and stamped `userCertificate` in AD, re-running **Provision on demand → Device** succeeded and synced all device attributes (`accountEnabled: True`, `deviceOSType: Windows`, `deviceTrustType: ServerAd`, `displayName: Win11-Client-1`, `onPremiseSecurityIdentifier`, `SourceAnchor`, and `userCertificate: '[Redacted]'`):
+2. Because `WIN11-CLIENT-1` is an on-demand VMware Workstation VM, it had not been booted or signed into since the SCP was created, so Windows had not yet run `Automatic-Device-Join` to write its `userCertificate` attribute onto the AD computer object. Booting and signing into `WIN11-CLIENT-1` resolved the error by letting Windows read the SCP and stamp `userCertificate` in AD; re-running **Provision on demand → Device** then succeeded and synced all device attributes (`accountEnabled: True`, `deviceOSType: Windows`, `deviceTrustType: ServerAd`, `displayName: Win11-Client-1`, `onPremiseSecurityIdentifier`, `SourceAnchor`, and `userCertificate: '[Redacted]'`):
 
    <img src="./assets/images/33-entra-device-provision-success-attributes.png" alt="Device Provision on Demand Succeeding with Mapped Attributes Including userCertificate" width="650" />
 
@@ -388,14 +388,14 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 
 ← [Phase 4, Step 3](#phase4-step3)
 
-- **Symptom:** After enabling **Device sync** and adding `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` to scoping filters, running **Provision on demand → Device** for `WIN11-CLIENT-1` passed **Import computer** and **Determine if computer is in scope**, then skipped Step 3 with:
+- **Symptom:** Running **Provision on demand → Device** for `WIN11-CLIENT-1` initially failed because `Lab/Workstations` was not scoped yet. After adding `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` to the scoping filters and retrying, it passed **Import computer** and **Determine if computer is in scope**, but hit the same **`SkipReason: JoinNotFound`** skip again:
   ```text
   No action required. Device '9ff6a22b-d0b4-45b6-8033-592bbfe4e631' is not a newly discovered entry
   to be provisioned in the target application, nor one with an update that should flow to a target
   entry with which it was previously matched.
   SkipReason: JoinNotFound
   ```
-- **Cause:** Cloud Sync device provisioning requires the computer object in Active Directory to have its **`userCertificate`** attribute populated before creating the hybrid-joined device in Entra ID. Because `WIN11-CLIENT-1` is an on-demand VMware Workstation VM that had not been powered on after `ConfigureSCP.ps1` created the forest SCP, Windows had never executed its `Automatic-Device-Join` task to discover the SCP and write `userCertificate` back to `ADDC1`.
-- **Fix:** Booted `WIN11-CLIENT-1` so Windows read the new SCP from `ADDC1` and stamped `userCertificate` onto its AD computer object, then re-ran **Provision on demand → Device**. Cloud Sync immediately provisioned `Win11-Client-1` with `deviceTrustType: ServerAd` and `userCertificate` populated, and the device appeared under **Entra ID → Devices → All devices** as **Microsoft Entra hybrid joined**.
+- **Cause:** Cloud Sync device provisioning requires the computer object in Active Directory to have its **`userCertificate`** attribute populated before creating the hybrid-joined device in Entra ID. Because `WIN11-CLIENT-1` is an on-demand VMware Workstation VM that had not been powered on or signed into since `ConfigureSCP.ps1` created the forest SCP, Windows had never executed its `Automatic-Device-Join` task to discover the SCP and write `userCertificate` back to `ADDC1`.
+- **Fix:** Booted and signed into `WIN11-CLIENT-1` so Windows read the new SCP from `ADDC1` and stamped `userCertificate` onto its AD computer object, then re-ran **Provision on demand → Device**. Cloud Sync immediately provisioned `Win11-Client-1` with `deviceTrustType: ServerAd` and `userCertificate` populated, and the device appeared under **Entra ID → Devices → All devices** as **Microsoft Entra hybrid joined**.
 
 </details>
