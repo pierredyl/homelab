@@ -18,7 +18,7 @@ Self-hosted infrastructure lab running on **Proxmox VE** and **Microsoft Entra I
 | Module | Status | Summary | Stack |
 | --- | --- | --- | --- |
 | [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) | 🟢 Complete | Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE + bridged Windows 11 Pro client (`Win11-Client-1`) via VMware Workstation. Covers VirtIO setup, client-level AD DNS, bad RAM isolation, split-horizon DNS, GPO workstation admin delegation, local break-glass & public-workstation hardening GPOs, and CSV-driven PowerShell AD user onboarding automation. | Proxmox VE, VMware Workstation, Server 2025, Win 11 Pro, AD DS, DNS, GPO, PowerShell, Pi-hole, VirtIO, Memtest86+ |
-| [`entra-hybrid-sync/`](./entra-hybrid-sync/README.md) | 🟡 In Progress | Extends [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) into hybrid identity with **Microsoft Entra ID** and **Entra Cloud Sync**. Covers Cloudflare DNS TXT verification for `lab.dylanpierre.com`, least-privilege `Hybrid Identity Administrator` agent registration, auto-rotated `gMSA` service account setup, and resolving IE Enhanced Security and `AADSTS50020` errors. | Microsoft Entra ID, Entra Cloud Sync, gMSA, Cloudflare DNS, AD DS, Windows Server 2025 |
+| [`entra-hybrid-sync/`](./entra-hybrid-sync/README.md) | 🟡 In Progress | Extends [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) into hybrid identity with **Microsoft Entra ID** and **Entra Cloud Sync**. Covers Cloudflare DNS TXT verification for `lab.dylanpierre.com`, least-privilege `Hybrid Identity Administrator` agent registration, auto-rotated `gMSA` setup, resolving IE Enhanced Security and `AADSTS50020` errors, isolating on-prem admins under `Lab/Admin`, OU-scoped Cloud Sync with Password Hash Sync, and Provision on demand validation. | Microsoft Entra ID, Entra Cloud Sync, gMSA, Cloudflare DNS, AD DS, Windows Server 2025 |
 
 ---
 
@@ -26,12 +26,12 @@ Self-hosted infrastructure lab running on **Proxmox VE** and **Microsoft Entra I
 
 | Component | Details |
 | --- | --- |
-| **Proxmox Host** | `Interface` — Intel Core i5-12450H (4P+4E / 12T) |
+| **Proxmox Host** | `Interface` (Intel Core i5-12450H, 4P+4E / 12T) |
 | **LAN** | `192.168.0.0/24` (Gateway: `192.168.0.1`) |
 | **AD Forest** | `lab.dylanpierre.com` |
-| **Primary DC** | `ADDC1` — VM `102` (`192.168.0.23`) |
+| **Primary DC** | `ADDC1`, VM `102` (`192.168.0.23`) |
 | **LAN DNS** | Pi-hole (`192.168.0.196`) + Quad9 (`9.9.9.9`) |
-| **Client VM** | `Win11-Client-1` — Windows 11 Pro on VMware Workstation (`192.168.0.38`, Bridged) |
+| **Client VM** | `Win11-Client-1`, Windows 11 Pro on VMware Workstation (`192.168.0.38`, Bridged) |
 | **Cloud Identity** | Microsoft Entra ID (`lab.dylanpierre.com` verified primary) + Entra Cloud Sync Agent on `ADDC1` |
 
 ---
@@ -49,7 +49,7 @@ homelab/
 │   └── assets/
 │       └── images/              # Screenshots and diagnostic captures
 └── entra-hybrid-sync/           # Project 2: Hybrid AD -> Microsoft Entra ID (Cloud Sync)
-    ├── README.md                # Project details and walkthrough
+    └── README.md                # Project details and walkthrough
 ```
 
 

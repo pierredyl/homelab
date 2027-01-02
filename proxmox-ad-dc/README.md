@@ -16,7 +16,7 @@
 
 ## Overview
 
-This is my home Active Directory lab (`lab.dylanpierre.com` / `ADLAB`). It runs an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** (`Interface`) paired with an on-demand **Windows 11 Pro** client in **VMware Workstation Pro** bridged onto the same LAN. The write-up walks through setting up AD DS and DNS, locking down a shared workstation with Group Policy, automating user onboarding with PowerShell, and troubleshooting issues along the way—including tracking down a bad stick of RAM on the Proxmox host and resolving a Cloudflare/Pi-hole split-horizon DNS conflict.
+This is my home Active Directory lab (`lab.dylanpierre.com` / `ADLAB`). It runs an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** (`Interface`) paired with an on-demand **Windows 11 Pro** client in **VMware Workstation Pro** bridged onto the same LAN. The write-up walks through setting up AD DS and DNS, locking down a shared workstation with Group Policy, automating user onboarding with PowerShell, and troubleshooting issues along the way, including tracking down a bad stick of RAM on the Proxmox host and resolving a Cloudflare/Pi-hole split-horizon DNS conflict.
 
 ### Key Skills
 - **Virtualization:** Proxmox VE (VirtIO SCSI, `virtio-win-guest-tools`, QEMU Guest Agent, snapshots) and bridged VMware Workstation clients.
@@ -33,10 +33,10 @@ This is my home Active Directory lab (`lab.dylanpierre.com` / `ADLAB`). It runs 
 ```mermaid
 flowchart TB
     Router["Gateway / Router<br/>192.168.0.1/24<br/>DHCP Reservation: BC-24-11-0A-66-49 → .23"]
-    subgraph Proxmox["Proxmox VE Host — Node: Interface (Always-On, 8 GB RAM)"]
+    subgraph Proxmox["Proxmox VE Host: Node Interface (Always-On, 8 GB RAM)"]
         ADDC1["VM 102: ADDC1<br/>Windows Server 2025 Standard<br/>192.168.0.23/24<br/>Roles: AD DS, DNS<br/>Forest: lab.dylanpierre.com"]
     end
-    subgraph WorkstationHost["Main PC — VMware Workstation Pro (On-Demand, Bridged)"]
+    subgraph WorkstationHost["Main PC: VMware Workstation Pro (On-Demand, Bridged)"]
         WIN11["Win11-Client-1<br/>Windows 11 Pro x64<br/>192.168.0.38/24 (DHCP)<br/>DNS: 192.168.0.23"]
     end
     PiHole["Pi-hole DNS<br/>192.168.0.196"]
@@ -50,9 +50,9 @@ flowchart TB
 ```
 
 <details>
-<summary><strong>VM Hardware &amp; Network Specifications (<code>ADDC1</code> &amp; <code>Win11-Client-1</code>)</strong> — Click to expand</summary>
+<summary><strong>VM Hardware &amp; Network Specifications (<code>ADDC1</code> &amp; <code>Win11-Client-1</code>)</strong> (Click to expand)</summary>
 
-### VM `102` (`ADDC1`) — Primary Domain Controller
+### VM `102` (`ADDC1`): Primary Domain Controller
 
 | Component | Configuration |
 | --- | --- |
@@ -65,7 +65,7 @@ flowchart TB
 | **DNS (Pre-Promotion)** | Preferred: `192.168.0.196` (Pi-hole) · Alternate: `9.9.9.9` (Quad9) |
 | **AD Forest / Paths** | `lab.dylanpierre.com` · `C:\WINDOWS\NTDS` & `C:\WINDOWS\SYSVOL` |
 
-### `Win11-Client-1` — On-Demand Workstation
+### `Win11-Client-1`: On-Demand Workstation
 
 | Component | Configuration |
 | --- | --- |
@@ -75,7 +75,7 @@ flowchart TB
 | **Network** | Bridged (`Ethernet0`, `Intel(R) 82574L`) · DHCP `192.168.0.38/24` · Gateway `192.168.0.1` |
 | **Client DNS** | Preferred: `192.168.0.23` (`ADDC1`) · Alternate: *(blank)* |
 | **AD NetBIOS / OU** | `ADLAB` · `lab.dylanpierre.com/Lab/Workstations` |
-| **Local Accounts** | `Administrator` (enabled — break-glass local admin) · `WIN01` (OOBE setup account, disabled) |
+| **Local Accounts** | `Administrator` (enabled, break-glass local admin) · `WIN01` (OOBE setup account, disabled) |
 
 > [!TIP]
 > Lab Administrator and DSRM passwords are omitted from this public repo.
@@ -87,7 +87,7 @@ flowchart TB
 ## Build Walkthroughs
 
 <details>
-<summary><strong>Phase 1: Primary Domain Controller (<code>ADDC1</code>)</strong> — Click to expand</summary>
+<summary><strong>Phase 1: Primary Domain Controller (<code>ADDC1</code>)</strong> (Click to expand)</summary>
 
 <a id="phase1-step1"></a>
 ### 1. OS Install & VirtIO Storage Driver
@@ -112,7 +112,7 @@ Configured the VM with **VirtIO SCSI Single** (`Discard` enabled) and mounted [`
 ### 2. Guest Tools, Snapshot & Updates
 
 1. Installed **QEMU Guest Agent** (`qemu-ga-x86_64`).
-2. Installed **`virtio-win-guest-tools`** (VirtIO NIC, ballooning, and display drivers — [Issue 4](#issue-4)).
+2. Installed **`virtio-win-guest-tools`** (VirtIO NIC, ballooning, and display drivers; see [Issue 4](#issue-4)).
 3. Took a Proxmox snapshot (`PreWinUpdate`, RAM included) as a rollback point.
 
    <img src="./assets/images/04-proxmox-pre-winupdate-snapshot.png" alt="Proxmox PreWinUpdate Snapshot" width="600" />
@@ -152,7 +152,7 @@ Configured the VM with **VirtIO SCSI Single** (`Discard` enabled) and mounted [`
 </details>
 
 <details>
-<summary><strong>Phase 2: Windows 11 Client Provisioning, Domain Join &amp; Sign-In Verification</strong> — Click to expand</summary>
+<summary><strong>Phase 2: Windows 11 Client Provisioning, Domain Join &amp; Sign-In Verification</strong> (Click to expand)</summary>
 
 <a id="phase2-step1"></a>
 ### 1. Why Run the Client on VMware Workstation?
@@ -236,7 +236,7 @@ Add-Computer -DomainName "lab.dylanpierre.com" -Credential (Get-Credential) -Res
 </details>
 
 <details>
-<summary><strong>Phase 3: Workstation Admins GPO, Local Break-Glass Admin &amp; Hardening GPOs</strong> — Click to expand</summary>
+<summary><strong>Phase 3: Workstation Admins GPO, Local Break-Glass Admin &amp; Hardening GPOs</strong> (Click to expand)</summary>
 
 <a id="phase3-step1"></a>
 ### 1. Delegating Local Admin Rights on Workstations
@@ -306,7 +306,7 @@ Confirmed **`Public Workstations - Hardening`** applied alongside `Workstations 
 </details>
 
 <details>
-<summary><strong>Phase 4: PowerShell AD User Onboarding Automation (<code>New-LabUsers.ps1</code>)</strong> — Click to expand</summary>
+<summary><strong>Phase 4: PowerShell AD User Onboarding Automation (<code>New-LabUsers.ps1</code>)</strong> (Click to expand)</summary>
 
 <a id="phase4-step1"></a>
 ### 1. Script Overview & How It Works
@@ -397,7 +397,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-1"></a>
 <details>
-<summary><strong>Issue 1:</strong> Windows Setup Boot Failures (Corrupted ISO Upload) — <em>Phase 1</em></summary>
+<summary><strong>Issue 1:</strong> Windows Setup Boot Failures (Corrupted ISO Upload) (<em>Phase 1</em>)</summary>
 
 ← [Phase 1, Step 1](#phase1-step1)
 
@@ -410,7 +410,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-2"></a>
 <details>
-<summary><strong>Issue 2:</strong> No Disks Visible in Windows Setup — <em>Phase 1</em></summary>
+<summary><strong>Issue 2:</strong> No Disks Visible in Windows Setup (<em>Phase 1</em>)</summary>
 
 ← [Phase 1, Step 1](#phase1-step1)
 
@@ -422,7 +422,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-3"></a>
 <details>
-<summary><strong>Issue 3:</strong> Mid-Install Crashes (<code>0x80070570</code>) — Bad Host RAM — <em>Phase 1 · Phase 2</em></summary>
+<summary><strong>Issue 3:</strong> Mid-Install Crashes (<code>0x80070570</code>): Bad Host RAM (<em>Phase 1 · Phase 2</em>)</summary>
 
 ← [Phase 1, Step 1](#phase1-step1) · [Phase 2, Step 1](#phase2-step1)
 
@@ -435,8 +435,8 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
      CApplyWIM: Failure while applying image 2 for E:\Sources\Install.wim. Error 0x80070570[gle=0x00000570]
      ```
      *(`0x80070570` = `ERROR_FILE_CORRUPT`)*
-  2. Verified the ISO was intact. Switched to **SeaBIOS** and **IDE** — still failed.
-  3. Tested an **Ubuntu** install on the same VM — also failed, pointing to the Proxmox host.
+  2. Verified the ISO was intact. Switched to **SeaBIOS** and **IDE**, and it still failed.
+  3. Tested an **Ubuntu** install on the same VM; that also failed, pointing to the Proxmox host.
   4. Checked `dmesg -wT` on the host and found segfaults across unrelated daemons (`pvestatd`, `call_rcu`, `pve-firewall`).
   5. Ran **Memtest86+ v7.20** across both DIMMs and both slots:
      - **Both sticks:** Hundreds of errors within seconds.
@@ -454,7 +454,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-4"></a>
 <details>
-<summary><strong>Issue 4:</strong> No Network Connectivity Post-Install (<code>ADDC1</code>) — <em>Phase 1</em></summary>
+<summary><strong>Issue 4:</strong> No Network Connectivity Post-Install (<code>ADDC1</code>) (<em>Phase 1</em>)</summary>
 
 ← [Phase 1, Step 2](#phase1-step2)
 
@@ -466,7 +466,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-5"></a>
 <details>
-<summary><strong>Issue 5:</strong> Split-Horizon DNS Collision (Pi-hole → Cloudflare) — <em>Phase 2</em></summary>
+<summary><strong>Issue 5:</strong> Split-Horizon DNS Collision (Pi-hole → Cloudflare) (<em>Phase 2</em>)</summary>
 
 ← [Phase 2, Step 3](#phase2-step3)
 
@@ -482,12 +482,12 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-6"></a>
 <details>
-<summary><strong>Issue 6:</strong> UAC Elevation Failed After Creating <code>Workstation Admins</code> GPO — <em>Phase 3</em></summary>
+<summary><strong>Issue 6:</strong> UAC Elevation Failed After Creating <code>Workstation Admins</code> GPO (<em>Phase 3</em>)</summary>
 
 ← [Phase 3, Step 1](#phase3-step1)
 
 - **Symptom:** After creating and linking `Workstations - Local Administrators` to `Lab/Workstations`, initial UAC elevation on `WIN11-CLIENT-1` failed for `dylan-adm`.
-- **Investigation:** Ran `net localgroup administrators` on `WIN11-CLIENT-1` — `ADLAB\Workstation Admins` was not yet listed (only `ADLAB\Domain Admins`, `Administrator`, and the local OOBE account `WIN01`, which also surfaced that `WIN01` still held local admin rights).
+- **Investigation:** Ran `net localgroup administrators` on `WIN11-CLIENT-1`: `ADLAB\Workstation Admins` was not yet listed (only `ADLAB\Domain Admins`, `Administrator`, and the local OOBE account `WIN01`, which also surfaced that `WIN01` still held local admin rights).
 - **Cause:** `WIN11-CLIENT-1` had not pulled the new computer-scoped Group Policy yet (background refresh defaults to ~90 minutes or system startup).
 - **Fix:** Ran `gpupdate /force` (alternatively, restart the workstation). Re-running `net localgroup administrators` confirmed `ADLAB\Workstation Admins` was applied, and UAC elevation succeeded.
 
@@ -495,7 +495,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-7"></a>
 <details>
-<summary><strong>Issue 7:</strong> Access Denied in Local Users and Groups (<code>lusrmgr.msc</code>) as <code>dylan-adm</code> — <em>Phase 3</em></summary>
+<summary><strong>Issue 7:</strong> Access Denied in Local Users and Groups (<code>lusrmgr.msc</code>) as <code>dylan-adm</code> (<em>Phase 3</em>)</summary>
 
 ← [Phase 3, Step 2](#phase3-step2)
 
@@ -507,7 +507,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 <a id="issue-8"></a>
 <details>
-<summary><strong>Issue 8:</strong> <code>-CreateMissingGroups</code> Skipped Group Creation on Already-Created Users — <em>Phase 4</em></summary>
+<summary><strong>Issue 8:</strong> <code>-CreateMissingGroups</code> Skipped Group Creation on Already-Created Users (<em>Phase 4</em>)</summary>
 
 ← [Phase 4, Step 4](#phase4-step4)
 
