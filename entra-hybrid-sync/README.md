@@ -9,23 +9,15 @@
 
 > [!NOTE]
 > **Status: Phases 1–4 Complete**
-> - **Prerequisite:** Builds directly on [`proxmox-ad-dc/`](../proxmox-ad-dc/README.md) (`ADDC1`, `lab.dylanpierre.com`).
-> - **Phase 1:** Entra ID tenant setup, Cloudflare DNS TXT verification for the `lab.dylanpierre.com` subdomain, and setting it as primary.
-> - **Phase 2:** Deploying the **Microsoft Entra Cloud Sync** provisioning agent on `ADDC1` with a dedicated least-privilege `Hybrid Identity Administrator` account and an auto-rotated Group Managed Service Account (`gMSA`).
-> - **Phase 3:** Restructuring `ADDC1` OUs to isolate on-prem admin accounts (`Lab/Admin/{Users,Groups}`), configuring OU-scoped `AD to Microsoft Entra ID` Cloud Sync with Password Hash Sync, validating via **Provision on demand**, and verifying synced users and department groups in Entra ID.
-> - **Phase 4:** Configuring the Active Directory Service Connection Point (SCP) via `ConfigureSCP.ps1`, enabling **Device sync** with a lab-sized accidental deletion threshold (`5`), scoping `Lab/Workstations`, resolving a `SkipReason: JoinNotFound` (`userCertificate`) device provisioning error, and verifying `Win11-Client-1` in Entra ID as **Microsoft Entra hybrid joined**.
+> - **Prerequisite:** On-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)), a Cloudflare-managed domain, and a Microsoft Entra ID tenant.
+> - **Phase 1:** Entra tenant prep and `lab.dylanpierre.com` subdomain DNS verification.
+> - **Phase 2:** Microsoft Entra Cloud Sync provisioning agent and gMSA deployment on `ADDC1`.
+> - **Phase 3:** Isolating on-prem admins (`Lab/Admin`) and enabling OU-scoped user/group sync.
+> - **Phase 4:** Active Directory SCP setup, device sync, and Microsoft Entra hybrid join on `Win11-Client-1`.
 
 ## Overview
 
-This walkthrough documents extending my on-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)) into a **hybrid identity** setup with **Microsoft Entra ID**. Instead of running the heavier traditional Entra Connect Sync server (which requires a local SQL database), I used **Microsoft Entra Cloud Sync**, a lightweight provisioning agent managed from the Entra admin center that fits cleanly on my 8 GB Proxmox host. It walks through verifying the `lab.dylanpierre.com` subdomain in Cloudflare, registering the provisioning agent under a gMSA, isolating on-prem admins from cloud sync, enabling Password Hash Synchronization and Device Sync, configuring the forest SCP for **Microsoft Entra hybrid join**, and verifying SSO on `Win11-Client-1`.
-
-### Prerequisites & What This Guide Covers
-- **Prerequisites:** Working on-premises AD DS forest ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)), public DNS zone on Cloudflare (`dylanpierre.com`), and a Microsoft Entra ID tenant.
-- **Phase 1 — Tenant Prep & Subdomain Verification:** Enabling Azure resource access management and verifying only the `lab.dylanpierre.com` subdomain via a scoped Cloudflare `TXT` record (leaving root `dylanpierre.com` untouched).
-- **Phase 2 — Cloud Sync Agent & gMSA Deployment:** Installing the provisioning agent on `ADDC1`, registering it with a cloud-only `Hybrid Identity Administrator` account (`entra-sync-admin@lab.dylanpierre.com`), and configuring an auto-rotated gMSA (`pGMSA_4b14652b$`).
-- **Phase 3 — Admin Isolation & OU-Scoped Sync:** Moving on-prem admins into `Lab/Admin/{Users,Groups}` per Microsoft's Enterprise Access Model, scoping Cloud Sync with PHS strictly to `Lab/Users` and `Lab/Groups`, testing via **Provision on demand**, and verifying synced users and `GG-*` groups in Entra ID.
-- **Phase 4 — Microsoft Entra Hybrid Join:** Creating the forest SCP with `ConfigureSCP.ps1`, enabling **Device sync** with a tightened accidental deletion threshold (`5`), scoping `Lab/Workstations`, resolving a `JoinNotFound` (`userCertificate`) skip, and verifying `Win11-Client-1` hybrid join and Edge SSO.
-- **Troubleshooting Log:** Notes and fixes for Windows Server IE Enhanced Security (`login.live.com`), `AADSTS50020` personal MSA rejections, and `JoinNotFound` (`userCertificate`) device provisioning skips.
+This walkthrough documents extending my on-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)) into a hybrid identity setup with **Microsoft Entra ID**. I used **Microsoft Entra Cloud Sync** instead of the heavier traditional Entra Connect Sync server since the lightweight, cloud-managed agent fits better on an 8 GB Proxmox host. The guide covers verifying the lab subdomain, deploying the agent, scoping sync to keep on-prem admins isolated, enabling hybrid join on a Windows 11 client, and troubleshooting the issues hit along the way.
 
 ---
 

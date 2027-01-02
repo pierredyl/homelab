@@ -10,20 +10,13 @@
 > [!NOTE]
 > **Status: Phases 1–4 Complete**
 > - **Phase 1:** Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE.
-> - **Phase 2:** Windows 11 Pro client (`Win11-Client-1`) bridged on VMware Workstation, split-horizon DNS fix, PowerShell domain join, and AD sign-in test.
-> - **Phase 3:** Workstation admin group (`Workstation Admins`) via GPO, local break-glass `Administrator` cleanup, and public-workstation hardening GPOs (`Public Workstations - Hardening`).
-> - **Phase 4:** PowerShell script ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1) + [`users.csv`](./scripts/users.csv)) for bulk AD user creation, department groups (`GG-*`), `-DryRun` testing, and per-run CSV logs.
+> - **Phase 2:** Windows 11 Pro client (`Win11-Client-1`) setup, DNS, and domain join.
+> - **Phase 3:** Workstation admin delegation, local break-glass admin, and hardening GPOs.
+> - **Phase 4:** Bulk AD user onboarding automation with PowerShell ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1)).
 
 ## Overview
 
-This walkthrough documents how I built my on-premises Active Directory lab (`lab.dylanpierre.com` / `ADLAB`): an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** (`Interface`) paired with an on-demand **Windows 11 Pro** client in **VMware Workstation Pro** bridged onto the same LAN. It covers standing up AD DS and DNS, locking down a shared workstation with Group Policy, automating bulk user onboarding with PowerShell, and working through real issues hit along the way (including isolating a bad RAM stick on the Proxmox host and resolving a Cloudflare/Pi-hole split-horizon DNS conflict).
-
-### What This Guide Covers
-- **Phase 1 — Domain Controller Build:** Deploying Windows Server 2025 on Proxmox VE with VirtIO SCSI/NIC drivers, QEMU Guest Agent, snapshots, static IPv4 + router DHCP reservation, and AD DS/DNS promotion for `lab.dylanpierre.com`.
-- **Phase 2 — Client Onboarding & DNS:** Provisioning a bridged Windows 11 Pro VM (`Win11-Client-1`), fixing split-horizon DNS at the client NIC so home devices stay on Pi-hole, joining the domain via PowerShell (`Add-Computer`), and verifying AD sign-in.
-- **Phase 3 — Workstation Administration & Hardening:** Delegating local admin rights via `Workstation Admins` GPO (`dylan-adm` separate from `dpierre`), cleaning up local break-glass `Administrator` vs. `WIN01`, and enforcing public-workstation GPOs (hide last user, `0` cached logons, auto-delete old profiles).
-- **Phase 4 — PowerShell Onboarding Automation:** Running [`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1) against [`users.csv`](./scripts/users.csv) with `-DryRun` previews, `Read-Host -AsSecureString` password prompts, duplicate skipping, `GG-*` department groups, and per-run CSV logs.
-- **Troubleshooting Log:** Step-by-step RCAs for ISO corruption, missing VirtIO drivers, `0x80070570` bad host RAM (`setuperr.log` + `dmesg` + Memtest86+), split-horizon DNS, GPO/UAC token refresh issues, and script idempotency edge cases.
+This guide documents building my on-premises Active Directory lab (`lab.dylanpierre.com` / `ADLAB`): an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** paired with an on-demand **Windows 11 Pro** client in **VMware Workstation Pro** bridged onto the same LAN. It walks through initial deployment, client onboarding, Group Policy hardening, PowerShell user automation, and the hardware, DNS, and Windows issues encountered along the way.
 
 ---
 

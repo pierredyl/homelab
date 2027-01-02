@@ -9,7 +9,7 @@
 
 ## Overview
 
-A self-hosted lab built on **Proxmox VE** and **Microsoft Entra ID** covering on-premises Active Directory, Windows Server, hybrid cloud identity, DNS/networking, Group Policy, and PowerShell automation. Everything here is documented as I build, break, and fix it so it works both as a personal reference and a practical walkthrough.
+A self-hosted lab built on **Proxmox VE** and **Microsoft Entra ID** for testing Windows Server, Active Directory, hybrid cloud identity, networking, and automation. Everything here is written up as a personal reference and practical walkthrough, including what broke and how I fixed it.
 
 ---
 
@@ -17,8 +17,8 @@ A self-hosted lab built on **Proxmox VE** and **Microsoft Entra ID** covering on
 
 | Guide | Status | What's Documented | Stack |
 | --- | --- | --- | --- |
-| [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) | 🟢 Complete | Deploying a Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE and joining a bridged Windows 11 Pro client (`Win11-Client-1`) via VMware Workstation. Walks through VirtIO drivers, client-level AD DNS, bad RAM isolation, split-horizon DNS, workstation admin GPOs, local break-glass & public-workstation hardening, and CSV-driven PowerShell user onboarding. | Proxmox VE, VMware Workstation, Server 2025, Win 11 Pro, AD DS, DNS, GPO, PowerShell, Pi-hole, VirtIO, Memtest86+ |
-| [`entra-hybrid-sync/`](./entra-hybrid-sync/README.md) | 🟡 In Progress | Extending [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) into hybrid identity with **Microsoft Entra ID** and **Entra Cloud Sync**. Walks through Cloudflare DNS TXT verification for `lab.dylanpierre.com`, least-privilege `Hybrid Identity Administrator` agent registration, auto-rotated `gMSA` setup, isolating on-prem admins under `Lab/Admin`, OU-scoped user/group/device Cloud Sync with PHS, Active Directory SCP setup for **Microsoft Entra hybrid join** (`Win11-Client-1`), and resolving IE ESC, `AADSTS50020`, and `JoinNotFound` (`userCertificate`) issues. | Microsoft Entra ID, Entra Cloud Sync, Hybrid Join, gMSA, Cloudflare DNS, AD DS, Windows Server 2025 |
+| [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) | 🟢 Complete | Deploying an on-premises Windows Server 2025 Domain Controller on Proxmox VE, joining a Windows 11 Pro client, configuring workstation Group Policies, and automating user onboarding with PowerShell. | Proxmox VE, Server 2025, Win 11 Pro, AD DS/DNS, GPO, PowerShell |
+| [`entra-hybrid-sync/`](./entra-hybrid-sync/README.md) | 🟡 In Progress | Extending [`proxmox-ad-dc/`](./proxmox-ad-dc/README.md) into hybrid identity with Microsoft Entra ID using Cloud Sync, subdomain DNS verification, OU-scoped user/group/device sync, and Microsoft Entra hybrid join. | Microsoft Entra ID, Entra Cloud Sync, Hybrid Join, Cloudflare DNS, AD DS |
 
 ---
 
