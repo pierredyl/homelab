@@ -8,22 +8,23 @@
 ![Sync: Entra Cloud Sync](https://img.shields.io/badge/Sync-Entra%20Cloud%20Sync-2E7D32)
 
 > [!NOTE]
-> **Status: Phases 1–3 Complete**
+> **Status: Phases 1–4 Complete**
 > - **Prerequisite:** Builds directly on [`proxmox-ad-dc/`](../proxmox-ad-dc/README.md) (`ADDC1`, `lab.dylanpierre.com`).
 > - **Phase 1:** Entra ID tenant setup, Cloudflare DNS TXT verification for the `lab.dylanpierre.com` subdomain, and setting it as primary.
 > - **Phase 2:** Deploying the **Microsoft Entra Cloud Sync** provisioning agent on `ADDC1` with a dedicated least-privilege `Hybrid Identity Administrator` account and an auto-rotated Group Managed Service Account (`gMSA`).
 > - **Phase 3:** Restructuring `ADDC1` OUs to isolate on-prem admin accounts (`Lab/Admin/{Users,Groups}`), configuring OU-scoped `AD to Microsoft Entra ID` Cloud Sync with Password Hash Sync, validating via **Provision on demand**, and verifying synced users and department groups in Entra ID.
+> - **Phase 4:** Configuring the Active Directory Service Connection Point (SCP) via `ConfigureSCP.ps1`, enabling **Device sync** with a lab-sized accidental deletion threshold (`5`), scoping `Lab/Workstations`, resolving a `SkipReason: JoinNotFound` (`userCertificate`) device provisioning error, and verifying `Win11-Client-1` in Entra ID as **Microsoft Entra hybrid joined**.
 
 ## Overview
 
-This project extends my on-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)) into a **hybrid identity** environment with **Microsoft Entra ID**. Instead of running the heavier traditional Entra Connect Sync server (which requires a local SQL database), I chose **Microsoft Entra Cloud Sync**, a lightweight provisioning agent managed from the Entra admin center that fits cleanly on my 8 GB Proxmox host. The write-up covers verifying the `lab.dylanpierre.com` subdomain via Cloudflare DNS without touching my root personal domain, fixing IE Enhanced Security and `AADSTS50020` sign-in errors during agent registration, configuring a gMSA service account, isolating on-prem admin accounts under Microsoft's Enterprise Access Model, scoping Cloud Sync to `Lab/Users` and `Lab/Groups` with Password Hash Synchronization, and validating with **Provision on demand** before enabling sync.
+This project extends my on-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)) into a **hybrid identity** environment with **Microsoft Entra ID**. Instead of running the heavier traditional Entra Connect Sync server (which requires a local SQL database), I chose **Microsoft Entra Cloud Sync**, a lightweight provisioning agent managed from the Entra admin center that fits cleanly on my 8 GB Proxmox host. The write-up covers verifying the `lab.dylanpierre.com` subdomain via Cloudflare DNS without touching my root personal domain, fixing IE Enhanced Security and `AADSTS50020` sign-in errors during agent registration, configuring a gMSA service account, isolating on-prem admin accounts under Microsoft's Enterprise Access Model, scoping Cloud Sync to `Lab/Users`, `Lab/Groups`, and `Lab/Workstations` with Password Hash Synchronization and Device Sync, configuring the forest SCP for **Microsoft Entra hybrid join**, and troubleshooting a `JoinNotFound` (`userCertificate`) device sync issue on an on-demand Windows 11 client.
 
 ### Key Skills
-- **Cloud Identity & Hybrid Architecture (Microsoft Entra ID):** Tenant access configuration, custom subdomain verification, least-privilege admin roles (`Hybrid Identity Administrator`), cloud-only vs. external Microsoft Accounts (`live.com`), and Same Sign-On vs. Single Sign-On (SSO) design.
-- **Hybrid Identity & Directory Sync:** Microsoft Entra Cloud Sync provisioning agent installation, OU-scoped `AD to Microsoft Entra ID` sync configuration, Password Hash Synchronization (PHS), **Provision on demand** validation (`Get-ADUser` DN lookup), and agent health verification (`services.msc` + Entra admin center).
-- **Privilege Separation & Service Account Security:** Isolating on-prem admin accounts and groups (`Lab/Admin/{Users,Groups}`) from cloud sync under Microsoft's Enterprise Access Model, plus Group Managed Service Account (`provAgentgMSA` / `pGMSA_4b14652b$`) deployment for automated password rotation.
+- **Cloud Identity & Hybrid Architecture (Microsoft Entra ID):** Tenant access configuration, custom subdomain verification, least-privilege admin roles (`Hybrid Identity Administrator`), cloud-only vs. external Microsoft Accounts (`live.com`), managed (PHS) vs. federated auth, and Same Sign-On vs. Single Sign-On (SSO) design.
+- **Hybrid Identity, Directory Sync & Hybrid Join:** Microsoft Entra Cloud Sync provisioning agent installation, OU-scoped `AD to Microsoft Entra ID` user/group/device sync, Password Hash Synchronization (PHS), Active Directory Service Connection Point (SCP) deployment (`ConfigureSCP.ps1`), **Provision on demand** validation (`Get-ADUser` / `Get-ADComputer` DN lookup), and agent health verification (`services.msc` + Entra admin center).
+- **Privilege Separation & Service Account Security:** Isolating on-prem admin accounts and groups (`Lab/Admin/{Users,Groups}`) from cloud sync under Microsoft's Enterprise Access Model, tuning accidental deletion thresholds (`5`), and deploying a Group Managed Service Account (`provAgentgMSA` / `pGMSA_4b14652b$`) for automated password rotation.
 - **DNS Management (Cloudflare):** Scoped subdomain `TXT` verification (`lab.dylanpierre.com`) inside the `dylanpierre.com` zone without impacting root web or email records.
-- **Troubleshooting:** Windows Server IE Enhanced Security Configuration blocks (`login.live.com`) and `AADSTS50020` personal MSA authentication failures during Entra Connect registration.
+- **Troubleshooting:** Windows Server IE Enhanced Security Configuration blocks (`login.live.com`), `AADSTS50020` personal MSA authentication failures, and Cloud Sync device provisioning `JoinNotFound` skips caused by an unpopulated `userCertificate` attribute.
 
 ---
 
@@ -31,13 +32,15 @@ This project extends my on-premises Active Directory lab ([`proxmox-ad-dc/`](../
 
 ```mermaid
 flowchart TB
-    subgraph OnPrem["On-Premises LAN: Proxmox VE (Interface)"]
-        ADDC1["VM 102: ADDC1<br/>Windows Server 2025<br/>Forest: lab.dylanpierre.com<br/>192.168.0.23/24"]
-        InScope["In-Scope OUs<br/>Lab/Users &amp; Lab/Groups"]
-        Excluded["Excluded OUs (On-Prem Only)<br/>Lab/Admin/{Users,Groups}<br/>Lab/Workstations"]
+    subgraph OnPrem["On-Premises LAN: Proxmox VE (Interface) &amp; VMware Workstation"]
+        ADDC1["VM 102: ADDC1<br/>Windows Server 2025<br/>Forest: lab.dylanpierre.com (SCP Configured)<br/>192.168.0.23/24"]
+        InScope["In-Scope OUs<br/>Lab/Users, Lab/Groups &amp; Lab/Workstations"]
+        Excluded["Excluded OUs (On-Prem Only)<br/>Lab/Admin/{Users,Groups}"]
+        WIN11["Win11-Client-1<br/>Windows 11 Pro (192.168.0.38)<br/>Writes userCertificate via SCP"]
         Agent["Entra Cloud Sync Agent<br/>Service Account: lab.dylanpierre.com\\pGMSA_4b14652b$<br/>Updater: NT Authority\\System"]
         ADDC1 --- InScope
         ADDC1 --- Excluded
+        WIN11 -. "Reads SCP / Stamps userCertificate" .-> ADDC1
         InScope --- Agent
     end
 
@@ -46,7 +49,9 @@ flowchart TB
     subgraph Cloud["Microsoft Entra ID Tenant"]
         Domain["Verified Primary Domain<br/>lab.dylanpierre.com<br/>(Fallback: pierredhomelabgmail.onmicrosoft.com)"]
         Admin["Cloud Sync Admin<br/>entra-sync-admin@lab.dylanpierre.com<br/>Role: Hybrid Identity Administrator"]
-        CloudSync["Entra Connect | Cloud Sync<br/>Agent: Active · PHS: Enabled<br/>Device Sync: Disabled"]
+        CloudSync["Entra Connect | Cloud Sync<br/>Agent: Active · PHS: Enabled<br/>Device Sync: Enabled"]
+        HybridDevice["Entra Devices<br/>Win11-Client-1 (Microsoft Entra hybrid joined)"]
+        CloudSync --> HybridDevice
     end
 
     Agent -- "Outbound HTTPS (443)" --> CloudSync
@@ -67,9 +72,10 @@ flowchart TB
 | **Sync Engine** | Microsoft Entra Connect Provisioning Agent (`AD to Microsoft Entra ID` Cloud Sync) |
 | **On-Prem Service Account** | Auto-created gMSA (`lab.dylanpierre.com\pGMSA_4b14652b$`) |
 | **Agent Services (`ADDC1`)** | `Microsoft Azure AD Connect Provisioning Agent` + `Microsoft Azure AD Connect Agent Updater` |
-| **In-Scope OUs** | `OU=Users,OU=Lab,DC=lab,DC=dylanpierre,DC=com` · `OU=Groups,OU=Lab,DC=lab,DC=dylanpierre,DC=com` |
-| **Excluded On-Prem OUs** | `Lab/Admin/Users` (`dylan-adm`) · `Lab/Admin/Groups` (`Workstation Admins`) · `Lab/Workstations` (`WIN11-CLIENT-1`) |
-| **Sync Options** | Password Hash Sync: `Enabled` · Device Sync: `Disabled` · Accidental Deletion Prevention: `Enabled` (`500`) |
+| **In-Scope OUs** | `OU=Users,OU=Lab,...` · `OU=Groups,OU=Lab,...` · `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` |
+| **Excluded On-Prem OUs** | `Lab/Admin/Users` (`dylan-adm`) · `Lab/Admin/Groups` (`Workstation Admins`) |
+| **Forest SCP (`ADDC1`)** | `azureADName:pierredhomelabgmail.onmicrosoft.com` · `azureADId:9f88d34a-4b38-4d49-a399-fb0af4da0c9b` |
+| **Sync Options** | Password Hash Sync: `Enabled` · Device Sync: `Enabled` · Accidental Deletion Prevention: `Enabled` (`5`) |
 
 </details>
 
@@ -279,6 +285,77 @@ After enabling Cloud Sync and waiting for the initial sync cycle to finish, I co
 
 </details>
 
+<details>
+<summary><strong>Phase 4: Microsoft Entra Hybrid Join (<code>WIN11-CLIENT-1</code> &amp; Device Sync)</strong> (Click to expand)</summary>
+
+<a id="phase4-step1"></a>
+### 1. Checking &amp; Creating the Forest Service Connection Point (SCP) on `ADDC1`
+
+Domain-joined Windows workstations use an Active Directory **Service Connection Point (SCP)** object in the Configuration partition (`CN=62a0ff2e-97b9-4513-943f-0d221bd30080`) to discover which Microsoft Entra tenant owns the forest. Because this lab uses Entra Cloud Sync rather than the older Entra Connect Sync wizard, the SCP had to be created manually using Microsoft's `ConfigureSCP.ps1` script:
+
+1. Checked whether an SCP already existed in `lab.dylanpierre.com` via PowerShell on `ADDC1`. `$scp.Keywords` returned blank, confirming no SCP was configured yet:
+
+   ```powershell
+   $scp = New-Object System.DirectoryServices.DirectoryEntry
+   $scp.Path = "LDAP://CN=62a0ff2e-97b9-4513-943f-0d221bd30080,CN=Device Registration Configuration,CN=Services,CN=Configuration,DC=lab,DC=dylanpierre,DC=com"
+   $scp.Keywords
+   ```
+
+   <img src="./assets/images/27-ps-verify-scp-empty.png" alt="Verifying No Existing Service Connection Point in Active Directory" width="650" />
+
+2. Saved Microsoft's official `ConfigureSCP.ps1` script into `C:\Scripts\SCP\` directly from the clipboard via PowerShell (`Get-Clipboard | Set-Content -Path "ConfigureSCP.ps1" -Encoding UTF8`) and verified its contents with `cat`:
+
+   <img src="./assets/images/28-ps-save-verify-configurescp-script.png" alt="Saving and Verifying ConfigureSCP.ps1 on ADDC1" width="650" />
+
+3. Ran `ConfigureSCP.ps1` as an Enterprise Admin, passing my tenant's initial `*.onmicrosoft.com` domain (`pierredhomelabgmail.onmicrosoft.com`, which Microsoft recommends for non-federated / PHS managed tenants so tenant discovery has no external DNS dependency) and my Entra Tenant ID (`9f88d34a-4b38-4d49-a399-fb0af4da0c9b`). Re-running `$scp.Keywords` confirmed both SCP keywords were written to AD:
+
+   <img src="./assets/images/29-ps-verify-scp-configured.png" alt="Confirming azureADId and azureADName Keywords on Active Directory SCP" width="650" />
+
+---
+
+<a id="phase4-step2"></a>
+### 2. Enabling Device Sync &amp; Scoping `Lab/Workstations`
+
+1. Opened **Microsoft Entra admin center → Entra Connect → Cloud sync → `lab.dylanpierre.com` → Properties → Basics → Edit**.
+2. Checked **Enable device sync** (alongside **Enable password hash sync**) and tightened the **Accidental deletion threshold** from the default `500` down to **`5`** so the guardrail is actually meaningful for a small homelab, then clicked **Apply**:
+
+   <img src="./assets/images/30-entra-cloud-sync-enable-device-sync-basics.png" alt="Enabling Device Sync and Lowering Accidental Deletion Threshold to 5 in Cloud Sync Basics" width="420" />
+
+3. Queried `WIN11-CLIENT-1`'s Distinguished Name on `ADDC1` to test device provisioning:
+
+   ```powershell
+   Get-ADComputer -Identity "WIN11-CLIENT-1" | Select-Object DistinguishedName
+   ```
+
+   Output: `CN=WIN11-CLIENT-1,OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com`
+
+   <img src="./assets/images/31-ps-get-adcomputer-win11-client-1-dn.png" alt="Querying DistinguishedName for WIN11-CLIENT-1 via PowerShell" width="650" />
+
+4. Initial provisioning failed because `Lab/Workstations` had intentionally been kept out of scope during Phase 3. Added `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` under **Scoping filters** and saved, keeping `Lab/Admin/{Users,Groups}` excluded.
+
+---
+
+<a id="phase4-step3"></a>
+### 3. Troubleshooting `JoinNotFound` (`userCertificate`) &amp; Verifying Hybrid Join
+
+1. Re-running **Provision on demand → Device** for `CN=WIN11-CLIENT-1,OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` passed **Import computer** and **Determine if computer is in scope**, but skipped **Evaluate action to be performed** with **`SkipReason: JoinNotFound`** ([Issue 3](#issue-3)):
+
+   <img src="./assets/images/32-entra-device-provision-joinnotfound-skipped.png" alt="Provision on Demand Skipping WIN11-CLIENT-1 with JoinNotFound" width="650" />
+
+2. Because `WIN11-CLIENT-1` is an on-demand VMware Workstation VM, it had not booted since the SCP was created, so Windows had not yet run `Automatic-Device-Join` to write its self-signed `userCertificate` attribute onto the AD computer object. After booting `WIN11-CLIENT-1` so it read the SCP and stamped `userCertificate` in AD, re-running **Provision on demand → Device** succeeded and synced all device attributes (`accountEnabled: True`, `deviceOSType: Windows`, `deviceTrustType: ServerAd`, `displayName: Win11-Client-1`, `onPremiseSecurityIdentifier`, `SourceAnchor`, and `userCertificate: '[Redacted]'`):
+
+   <img src="./assets/images/33-entra-device-provision-success-attributes.png" alt="Device Provision on Demand Succeeding with Mapped Attributes Including userCertificate" width="650" />
+
+3. Signed out and back into `WIN11-CLIENT-1` so Windows completed the final registration handshake, then opened **Microsoft Entra admin center → Devices → All devices** and confirmed **`Win11-Client-1`** appeared as **`Enabled: Yes`**, **`OS: Windows`** (`10.0.26300.10253`), **`Join type: Microsoft Entra hybrid joined`**, and fully registered (**`1/1/2027, 8:15 PM`**):
+
+   <img src="./assets/images/34-entra-devices-win11-hybrid-joined.png" alt="Win11-Client-1 Fully Registered as Microsoft Entra Hybrid Joined in Entra Admin Center" width="650" />
+
+4. Verified single sign-on from `WIN11-CLIENT-1`: while signed into the workstation as `dpierre`, opened Microsoft Edge and navigated to `myaccount.microsoft.com`. Edge automatically signed into Microsoft as **`dpierre@lab.dylanpierre.com`** without prompting for credentials (redirecting straight to the tenant's Microsoft Authenticator setup), confirming Hybrid Join SSO worked as intended:
+
+   <img src="./assets/images/35-win11-edge-sso-dpierre-authenticated.png" alt="Automatic Microsoft SSO Sign-In as dpierre on Hybrid Joined WIN11-CLIENT-1" width="550" />
+
+</details>
+
 ---
 
 ## Troubleshooting Log
@@ -309,5 +386,23 @@ After enabling Cloud Sync and waiting for the initial sync cycle to finish, I co
   ```
 - **Cause:** `pierredhomelab@gmail.com` is an external personal Microsoft Account (`live.com`) rather than a native cloud account inside the tenant. The Microsoft Entra Connect / Cloud Sync registration app requires a native cloud-only account in the target tenant.
 - **Fix:** Created a dedicated cloud-only account (`entra-sync-admin@lab.dylanpierre.com`), assigned the least-privilege **Hybrid Identity Administrator** role, and registered the agent cleanly with that account.
+
+</details>
+
+<a id="issue-3"></a>
+<details>
+<summary><strong>Issue 3:</strong> Device Provision on Demand Skipped with <code>JoinNotFound</code> (<code>WIN11-CLIENT-1</code>) (<em>Phase 4</em>)</summary>
+
+← [Phase 4, Step 3](#phase4-step3)
+
+- **Symptom:** After enabling **Device sync** and adding `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` to scoping filters, running **Provision on demand → Device** for `WIN11-CLIENT-1` passed **Import computer** and **Determine if computer is in scope**, then skipped Step 3 with:
+  ```text
+  No action required. Device '9ff6a22b-d0b4-45b6-8033-592bbfe4e631' is not a newly discovered entry
+  to be provisioned in the target application, nor one with an update that should flow to a target
+  entry with which it was previously matched.
+  SkipReason: JoinNotFound
+  ```
+- **Cause:** Cloud Sync device provisioning requires the computer object in Active Directory to have its **`userCertificate`** attribute populated before creating the hybrid-joined device in Entra ID. Because `WIN11-CLIENT-1` is an on-demand VMware Workstation VM that had not been powered on after `ConfigureSCP.ps1` created the forest SCP, Windows had never executed its `Automatic-Device-Join` task to discover the SCP and write `userCertificate` back to `ADDC1`.
+- **Fix:** Booted `WIN11-CLIENT-1` so Windows read the new SCP from `ADDC1` and stamped `userCertificate` onto its AD computer object, then re-ran **Provision on demand → Device**. Cloud Sync immediately provisioned `Win11-Client-1` with `deviceTrustType: ServerAd` and `userCertificate` populated, and the device appeared under **Entra ID → Devices → All devices** as **Microsoft Entra hybrid joined**.
 
 </details>
