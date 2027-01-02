@@ -2,82 +2,66 @@
 
 # Hybrid Identity: On-Premises AD to Microsoft Entra ID (`Cloud Sync`)
 
-![Status: In Progress](https://img.shields.io/badge/Status-In%20Progress-yellow)
-![Prerequisite: proxmox-ad-dc](https://img.shields.io/badge/Builds%20On-proxmox--ad--dc-0078D6)
-![Cloud: Microsoft Entra ID](https://img.shields.io/badge/Cloud-Microsoft%20Entra%20ID-0078D6)
-![Sync: Entra Cloud Sync](https://img.shields.io/badge/Sync-Entra%20Cloud%20Sync-2E7D32)
+`Status: Active (Phases 1–4 complete)` · `Prerequisite:` [`proxmox-ad-dc`](../proxmox-ad-dc/README.md) · `Domain: lab.dylanpierre.com`
 
-> [!NOTE]
-> **Status: Phases 1–4 Complete**
-> - **Prerequisite:** On-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)), a Cloudflare-managed domain, and a Microsoft Entra ID tenant.
-> - **Phase 1:** Entra tenant prep and `lab.dylanpierre.com` subdomain DNS verification.
-> - **Phase 2:** Microsoft Entra Cloud Sync provisioning agent and gMSA deployment on `ADDC1`.
-> - **Phase 3:** Isolating on-prem admins (`Lab/Admin`) and enabling OU-scoped user/group sync.
-> - **Phase 4:** Active Directory SCP setup, device sync, and Microsoft Entra hybrid join on `Win11-Client-1`.
-
-## Overview
-
-This walkthrough documents extending my on-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)) into a hybrid identity setup with **Microsoft Entra ID** using **Microsoft Entra Cloud Sync**. The guide covers verifying the lab subdomain, deploying the agent, scoping sync to keep on-prem admins isolated, enabling hybrid join on a Windows 11 client, and troubleshooting the issues hit along the way.
+Walkthrough for extending my on-premises Active Directory lab ([`proxmox-ad-dc/`](../proxmox-ad-dc/README.md)) into a hybrid identity setup with **Microsoft Entra ID** using **Microsoft Entra Cloud Sync**. Covers verifying the lab subdomain in Cloudflare, deploying the provisioning agent under a gMSA, scoping sync to keep on-prem admins isolated, enabling Microsoft Entra hybrid join on `Win11-Client-1`, and troubleshooting the issues hit along the way.
 
 ---
 
-## Architecture & Specs
+## Topology & Specs
 
 ```mermaid
 flowchart TB
-    subgraph OnPrem["On-Premises LAN: Proxmox VE (Interface) &amp; VMware Workstation"]
-        ADDC1["VM 102: ADDC1<br/>Windows Server 2025<br/>Forest: lab.dylanpierre.com (SCP Configured)<br/>192.168.0.23/24"]
-        InScope["In-Scope OUs<br/>Lab/Users, Lab/Groups &amp; Lab/Workstations"]
-        Excluded["Excluded OUs (On-Prem Only)<br/>Lab/Admin/{Users,Groups}"]
-        WIN11["Win11-Client-1<br/>Windows 11 Pro (192.168.0.38)<br/>Writes userCertificate via SCP"]
-        Agent["Entra Cloud Sync Agent<br/>Service Account: lab.dylanpierre.com\\pGMSA_4b14652b$<br/>Updater: NT Authority\\System"]
+    subgraph OnPrem["On-Premises Lab (lab.dylanpierre.com)"]
+        WIN11["Win11-Client-1<br/>Workstation"]
+        ADDC1["ADDC1<br/>AD DS &amp; SCP"]
+        InScope["Synced OUs<br/>Users, Groups, Workstations"]
+        Excluded["Excluded OUs<br/>Lab/Admin"]
+        Agent["Cloud Sync Agent<br/>(gMSA)"]
+
+        WIN11 -. "Hybrid Join" .-> ADDC1
         ADDC1 --- InScope
         ADDC1 --- Excluded
-        WIN11 -. "Reads SCP / Stamps userCertificate" .-> ADDC1
-        InScope --- Agent
+        InScope --> Agent
     end
 
-    Cloudflare["Cloudflare Public DNS<br/>Zone: dylanpierre.com<br/>TXT: lab → MS=ms42372805"]
+    Cloudflare["Cloudflare DNS<br/>lab TXT Record"]
 
-    subgraph Cloud["Microsoft Entra ID Tenant"]
-        Domain["Verified Primary Domain<br/>lab.dylanpierre.com<br/>(Fallback: pierredhomelabgmail.onmicrosoft.com)"]
-        Admin["Cloud Sync Admin<br/>entra-sync-admin@lab.dylanpierre.com<br/>Role: Hybrid Identity Administrator"]
-        CloudSync["Entra Connect | Cloud Sync<br/>Agent: Active · PHS: Enabled<br/>Device Sync: Enabled"]
-        HybridDevice["Entra Devices<br/>Win11-Client-1 (Microsoft Entra hybrid joined)"]
-        CloudSync --> HybridDevice
+    subgraph Cloud["Microsoft Entra ID"]
+        CloudSync["Entra Cloud Sync<br/>PHS &amp; Device Sync"]
+        Domain["Verified Domain<br/>lab.dylanpierre.com"]
+        Synced["Synced Objects<br/>Users, Groups &amp; Hybrid Device"]
+
+        CloudSync --> Synced
     end
 
-    Agent -- "Outbound HTTPS (443)" --> CloudSync
-    Cloudflare -. "Subdomain TXT Verification" .-> Domain
-    Admin -. "Registers Agent" .-> CloudSync
+    Agent -- "HTTPS (443)" --> CloudSync
+    Cloudflare -. "Domain Verification" .-> Domain
 ```
 
 <details>
-<summary><strong>Hybrid Identity Environment &amp; Account Specifications</strong> (Click to expand)</summary>
+<summary><strong>Environment &amp; Sync Reference</strong></summary>
 
-| Component | Configuration |
+| Setting | Value |
 | --- | --- |
-| **Prerequisite Lab** | [`proxmox-ad-dc/`](../proxmox-ad-dc/README.md): `ADDC1` (`WIN-7QSLVKPN8HR.lab.dylanpierre.com`, `192.168.0.23`) |
-| **On-Premises Forest** | `lab.dylanpierre.com` (NetBIOS: `ADLAB`) |
-| **Entra Default Domain** | `pierredhomelabgmail.onmicrosoft.com` |
-| **Verified Custom Domain** | `lab.dylanpierre.com` (Primary, verified via Cloudflare `TXT` record on `lab`) |
-| **Cloud Registration Account** | `entra-sync-admin@lab.dylanpierre.com` (Cloud-only, **Hybrid Identity Administrator**) |
-| **Sync Engine** | Microsoft Entra Connect Provisioning Agent (`AD to Microsoft Entra ID` Cloud Sync) |
-| **On-Prem Service Account** | Auto-created gMSA (`lab.dylanpierre.com\pGMSA_4b14652b$`) |
-| **Agent Services (`ADDC1`)** | `Microsoft Azure AD Connect Provisioning Agent` + `Microsoft Azure AD Connect Agent Updater` |
-| **In-Scope OUs** | `OU=Users,OU=Lab,...` · `OU=Groups,OU=Lab,...` · `OU=Workstations,OU=Lab,DC=lab,DC=dylanpierre,DC=com` |
-| **Excluded On-Prem OUs** | `Lab/Admin/Users` (`dylan-adm`) · `Lab/Admin/Groups` (`Workstation Admins`) |
-| **Forest SCP (`ADDC1`)** | `azureADName:pierredhomelabgmail.onmicrosoft.com` · `azureADId:9f88d34a-4b38-4d49-a399-fb0af4da0c9b` |
-| **Sync Options** | Password Hash Sync: `Enabled` · Device Sync: `Enabled` · Accidental Deletion Prevention: `Enabled` (`5`) |
+| **On-Prem DC** | `ADDC1` (`WIN-7QSLVKPN8HR.lab.dylanpierre.com`, `192.168.0.23`) |
+| **Primary Domain** | `lab.dylanpierre.com` *(verified via Cloudflare `TXT` on `lab`)* |
+| **Fallback Domain** | `pierredhomelabgmail.onmicrosoft.com` |
+| **Registration Account** | `entra-sync-admin@lab.dylanpierre.com` (`Hybrid Identity Administrator`) |
+| **Sync Service Account** | `lab.dylanpierre.com\pGMSA_4b14652b$` *(auto-created gMSA)* |
+| **In-Scope OUs** | `Lab/Users`, `Lab/Groups`, `Lab/Workstations` |
+| **Excluded OUs** | `Lab/Admin/Users` (`dylan-adm`), `Lab/Admin/Groups` (`Workstation Admins`) |
+| **Forest SCP** | `azureADName:pierredhomelabgmail.onmicrosoft.com` · `azureADId:9f88d34a-4b38-4d49-a399-fb0af4da0c9b` |
+| **Sync Options** | Password Hash Sync: `On` · Device Sync: `On` · Deletion Threshold: `5` |
 
 </details>
 
 ---
 
-## Build Walkthroughs
+## Walkthrough
 
 <details>
-<summary><strong>Phase 1: Entra Tenant Prep &amp; Subdomain Verification (<code>lab.dylanpierre.com</code>)</strong> (Click to expand)</summary>
+<summary><strong>Phase 1: Tenant Prep &amp; Subdomain Verification (<code>lab.dylanpierre.com</code>)</strong></summary>
 
 <a id="phase1-step1"></a>
 ### 1. Tenant Access & Custom Domain Setup
@@ -113,7 +97,7 @@ To keep my real personal domain (`dylanpierre.com`) separate from the homelab wh
 </details>
 
 <details>
-<summary><strong>Phase 2: Microsoft Entra Cloud Sync Provisioning Agent Deployment</strong> (Click to expand)</summary>
+<summary><strong>Phase 2: Cloud Sync Agent &amp; gMSA Setup</strong></summary>
 
 <a id="phase2-step1"></a>
 ### 1. Downloading & Installing the Provisioning Agent
@@ -190,7 +174,7 @@ To resolve `AADSTS50020` using least privilege:
 </details>
 
 <details>
-<summary><strong>Phase 3: OU Privilege Isolation, Cloud Sync Configuration &amp; Provisioning Validation</strong> (Click to expand)</summary>
+<summary><strong>Phase 3: Admin Isolation &amp; User/Group Sync</strong></summary>
 
 <a id="phase3-step1"></a>
 ### 1. Design Considerations: AD vs. Entra ID + Intune &amp; Same Sign-On vs. SSO
@@ -279,7 +263,7 @@ After enabling Cloud Sync and waiting for the initial sync cycle to finish, I co
 </details>
 
 <details>
-<summary><strong>Phase 4: Microsoft Entra Hybrid Join (<code>WIN11-CLIENT-1</code> &amp; Device Sync)</strong> (Click to expand)</summary>
+<summary><strong>Phase 4: Hybrid Join &amp; Device Sync (<code>WIN11-CLIENT-1</code>)</strong></summary>
 
 <a id="phase4-step1"></a>
 ### 1. Checking &amp; Creating the Forest Service Connection Point (SCP) on `ADDC1`
@@ -351,7 +335,7 @@ Domain-joined Windows workstations use an Active Directory **Service Connection 
 
 ---
 
-## Troubleshooting Log
+## Troubleshooting
 
 <a id="issue-1"></a>
 <details>

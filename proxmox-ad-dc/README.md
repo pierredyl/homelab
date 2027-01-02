@@ -2,84 +2,64 @@
 
 # Proxmox VE Active Directory Domain Controller (`ADDC1`) & Client Onboarding
 
-![Status: Complete](https://img.shields.io/badge/Status-Complete-2E7D32)
-![Hypervisors: Proxmox VE & VMware](https://img.shields.io/badge/Hypervisors-Proxmox%20VE%20%7C%20VMware-E57000)
-![OS: Server 2025 & Win 11 Pro](https://img.shields.io/badge/OS-Server%202025%20%7C%20Win%2011%20Pro-0078D6)
-![Focus: AD DS, DNS & PowerShell](https://img.shields.io/badge/Services-AD%20DS%20%7C%20DNS%20%7C%20PowerShell-2E7D32)
+`Status: Complete` · `Domain: lab.dylanpierre.com` · `Hosts: ADDC1, Win11-Client-1`
 
-> [!NOTE]
-> **Status: Phases 1–4 Complete**
-> - **Phase 1:** Windows Server 2025 Domain Controller (`ADDC1`) on Proxmox VE.
-> - **Phase 2:** Windows 11 Pro client (`Win11-Client-1`) setup, DNS, and domain join.
-> - **Phase 3:** Workstation admin delegation, local break-glass admin, and hardening GPOs.
-> - **Phase 4:** Bulk AD user onboarding automation with PowerShell ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1)).
-
-## Overview
-
-This guide documents building my on-premises Active Directory lab (`lab.dylanpierre.com` / `ADLAB`): an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** paired with an on-demand **Windows 11 Pro** client in **VMware Workstation Pro** bridged onto the same LAN. It walks through initial deployment, client onboarding, Group Policy hardening, PowerShell user automation, and the hardware, DNS, and Windows issues encountered along the way.
+Build guide and troubleshooting log for my on-premises Active Directory lab: an always-on **Windows Server 2025** Domain Controller on **Proxmox VE** paired with an on-demand **Windows 11 Pro** client in **VMware Workstation Pro** bridged onto the same LAN. Covers initial VM deployment, DNS and domain join, workstation Group Policy hardening, PowerShell user onboarding ([`New-LabUsers.ps1`](./scripts/New-LabUsers.ps1)), and the hardware and configuration issues hit along the way.
 
 ---
 
-## Architecture & Specs
+## Topology & Specs
 
 ```mermaid
 flowchart TB
-    Router["Gateway / Router<br/>192.168.0.1/24<br/>DHCP Reservation: BC-24-11-0A-66-49 → .23"]
-    subgraph Proxmox["Proxmox VE Host: Node Interface (Always-On, 8 GB RAM)"]
-        ADDC1["VM 102: ADDC1<br/>Windows Server 2025 Standard<br/>192.168.0.23/24<br/>Roles: AD DS, DNS<br/>Forest: lab.dylanpierre.com"]
-    end
-    subgraph WorkstationHost["Main PC: VMware Workstation Pro (On-Demand, Bridged)"]
-        WIN11["Win11-Client-1<br/>Windows 11 Pro x64<br/>192.168.0.38/24 (DHCP)<br/>DNS: 192.168.0.23"]
-    end
-    PiHole["Pi-hole DNS<br/>192.168.0.196"]
-    UpstreamDNS["Quad9 DNS<br/>9.9.9.9"]
+    Router["Router / Gateway<br/>192.168.0.1/24"]
 
-    Router --- Proxmox
-    Router --- WorkstationHost
-    WIN11 -- "AD DS / DNS (192.168.0.23)" --> ADDC1
-    ADDC1 -. "Forwarder / Local DNS" .-> PiHole
-    ADDC1 -. "Fallback DNS" .-> UpstreamDNS
+    subgraph LAN["Home LAN (192.168.0.0/24)"]
+        direction LR
+        subgraph PC["VMware Workstation"]
+            WIN11["Win11-Client-1<br/>192.168.0.38"]
+        end
+        subgraph PVE["Proxmox VE (Interface)"]
+            ADDC1["ADDC1 (DC / DNS)<br/>192.168.0.23<br/>lab.dylanpierre.com"]
+        end
+        WIN11 -- "AD / DNS" --> ADDC1
+    end
+
+    subgraph DNS["Upstream DNS"]
+        direction LR
+        PiHole["Pi-hole<br/>192.168.0.196"]
+        Quad9["Quad9<br/>9.9.9.9"]
+    end
+
+    Router --- LAN
+    ADDC1 -. "Forwarder" .-> PiHole
+    ADDC1 -. "Fallback" .-> Quad9
 ```
 
 <details>
-<summary><strong>VM Hardware &amp; Network Specifications (<code>ADDC1</code> &amp; <code>Win11-Client-1</code>)</strong> (Click to expand)</summary>
+<summary><strong>VM &amp; Network Reference</strong></summary>
 
-### VM `102` (`ADDC1`): Primary Domain Controller
+| Spec | `ADDC1` (Domain Controller) | `Win11-Client-1` (Workstation) |
+| --- | --- | --- |
+| **Host** | Proxmox VE (`Interface`, VM `102`) | VMware Workstation Pro (Bridged) |
+| **OS** | Windows Server 2025 Standard Eval | Windows 11 Pro x64 |
+| **Compute** | 4 vCPU, 4 GB RAM | 4 vCPU, 4 GB RAM |
+| **Storage** | 60 GB (`VirtIO SCSI Single`, Discard) | 64 GB (Split disk) |
+| **IPv4** | `192.168.0.23/24` (Static + DHCP res.) | `192.168.0.38/24` (DHCP) |
+| **DNS** | Pi-hole `.196` / Quad9 `9.9.9.9` *(forwarders)* | `192.168.0.23` (`ADDC1` only) |
+| **AD Role / OU** | Forest `lab.dylanpierre.com` (`ADLAB`) | `Lab/Workstations` |
+| **Tools / Notes** | QEMU Agent + `virtio-win` `v0.1.302` | Local `Administrator` enabled; `WIN01` disabled |
 
-| Component | Configuration |
-| --- | --- |
-| **Host / VM ID** | Proxmox node `Interface` (Intel Core i5-12450H, 4P+4E / 12T) / VM `102` |
-| **OS** | Windows Server 2025 Standard Evaluation (Desktop Experience) |
-| **Compute** | 4 vCPU · 4096 MB RAM |
-| **Storage** | 60 GB Local Disk (`VirtIO SCSI Single`, `Discard` on) |
-| **Guest Tools** | QEMU Guest Agent (`qemu-ga-x86_64`) + `virtio-win-guest-tools` (`v0.1.302`) |
-| **Network** | `192.168.0.23/24` · Gateway `192.168.0.1` · Reserved MAC `BC-24-11-0A-66-49` |
-| **DNS (Pre-Promotion)** | Preferred: `192.168.0.196` (Pi-hole) · Alternate: `9.9.9.9` (Quad9) |
-| **AD Forest / Paths** | `lab.dylanpierre.com` · `C:\WINDOWS\NTDS` & `C:\WINDOWS\SYSVOL` |
-
-### `Win11-Client-1`: On-Demand Workstation
-
-| Component | Configuration |
-| --- | --- |
-| **Hypervisor** | VMware Workstation Pro (`25H2 or later`) on Windows 11 Home PC |
-| **OS** | Windows 11 Pro x64 |
-| **Compute / Storage** | 4 vCPU · 4096 MB RAM · 64 GB Disk (Split) |
-| **Network** | Bridged (`Ethernet0`, `Intel(R) 82574L`) · DHCP `192.168.0.38/24` · Gateway `192.168.0.1` |
-| **Client DNS** | Preferred: `192.168.0.23` (`ADDC1`) · Alternate: *(blank)* |
-| **AD NetBIOS / OU** | `ADLAB` · `lab.dylanpierre.com/Lab/Workstations` |
-| **Local Accounts** | `Administrator` (enabled, break-glass local admin) · `WIN01` (OOBE setup account, disabled) |
-
-> [!TIP]
-> Lab Administrator and DSRM passwords are omitted from this public repo.
+*Passwords and DSRM credentials are kept out of this repo.*
 
 </details>
 
 ---
 
-## Build Walkthroughs
+## Walkthrough
 
 <details>
-<summary><strong>Phase 1: Primary Domain Controller (<code>ADDC1</code>)</strong> (Click to expand)</summary>
+<summary><strong>Phase 1: Domain Controller (<code>ADDC1</code>)</strong></summary>
 
 <a id="phase1-step1"></a>
 ### 1. OS Install & VirtIO Storage Driver
@@ -144,7 +124,7 @@ Configured the VM with **VirtIO SCSI Single** (`Discard` enabled) and mounted [`
 </details>
 
 <details>
-<summary><strong>Phase 2: Windows 11 Client Provisioning, Domain Join &amp; Sign-In Verification</strong> (Click to expand)</summary>
+<summary><strong>Phase 2: Windows 11 Client &amp; Domain Join</strong></summary>
 
 <a id="phase2-step1"></a>
 ### 1. Why Run the Client on VMware Workstation?
@@ -228,7 +208,7 @@ Add-Computer -DomainName "lab.dylanpierre.com" -Credential (Get-Credential) -Res
 </details>
 
 <details>
-<summary><strong>Phase 3: Workstation Admins GPO, Local Break-Glass Admin &amp; Hardening GPOs</strong> (Click to expand)</summary>
+<summary><strong>Phase 3: Workstation Admin &amp; Hardening GPOs</strong></summary>
 
 <a id="phase3-step1"></a>
 ### 1. Delegating Local Admin Rights on Workstations
@@ -278,11 +258,13 @@ Before turning off cached domain logins, I cleaned up the local accounts on `WIN
 
 With the local `Administrator` account verified, I created and linked **`Public Workstations - Hardening`** to `Lab/Workstations` in **Group Policy Management (`gpmc.msc`)** for the three public-workstation rules:
 
-| Goal | GPO Path | Policy & Value |
+| Setting | Policy | Value |
 | --- | --- | --- |
-| Hide last signed-in user | `Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > Security Options` | **`Interactive logon: Don't display last signed-in`** → **`Enabled`** |
-| Disable cached domain logins | `Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > Security Options` | **`Interactive logon: Number of previous logons to cache (in case domain controller is not available)`** → **`0`** |
-| Auto-delete local user profiles | `Computer Configuration > Policies > Administrative Templates > System > User Profiles` | **`Delete user profiles older than a specified number of days on system restart`** → **`Enabled` (`1` day)** |
+| Hide last signed-in user | `Interactive logon: Don't display last signed-in` *(Security Options)* | `Enabled` |
+| Disable cached logins | `Interactive logon: Number of previous logons to cache...` *(Security Options)* | `0` |
+| Auto-delete old profiles | `Delete user profiles older than a specified number of days on system restart` *(System > User Profiles)* | `Enabled` (`1` day) |
+
+*(Paths under `Computer Configuration > Policies`: Security Options sits in `Windows Settings > Security Settings > Local Policies > Security Options`; User Profiles sits in `Administrative Templates > System > User Profiles`.)*
 
 Applied and verified policy delivery on `WIN11-CLIENT-1` from an elevated PowerShell prompt:
 
@@ -298,7 +280,7 @@ Confirmed **`Public Workstations - Hardening`** applied alongside `Workstations 
 </details>
 
 <details>
-<summary><strong>Phase 4: PowerShell AD User Onboarding Automation (<code>New-LabUsers.ps1</code>)</strong> (Click to expand)</summary>
+<summary><strong>Phase 4: PowerShell User Onboarding (<code>New-LabUsers.ps1</code>)</strong></summary>
 
 <a id="phase4-step1"></a>
 ### 1. Script Overview & How It Works
@@ -321,13 +303,15 @@ I put together [`scripts/New-LabUsers.ps1`](./scripts/New-LabUsers.ps1) to creat
 
 Sample 5-user CSV (using classic writers/philosophers) to test default OU fallback, an explicit `TargetOU`, department group assignment (keeping standard users out of `Workstation Admins`), and missing-group warnings:
 
-| FirstName | LastName | SamAccountName | Department | Title | Groups | TargetOU |
-| --- | --- | --- | --- | --- | --- | --- |
-| `Marcus` | `Aurelius` | `maurelius` | `IT` | `Systems Technician` | `GG-IT` | *(blank → defaults to `Lab/Users`)* |
-| `Niccolo` | `Machiavelli` | `nmachiavelli` | `Engineering` | `Software Engineer` | `GG-Engineering` | *(blank → defaults to `Lab/Users`)* |
-| `Mary` | `Shelley` | `mshelley` | `Finance` | `Financial Analyst` | `GG-Finance` | *(blank → defaults to `Lab/Users`)* |
-| `Jane` | `Austen` | `jausten` | `Human Resources` | `HR Coordinator` | `GG-HR` | *(blank → defaults to `Lab/Users`)* |
-| `George` | `Orwell` | `gorwell` | `Operations` | `Operations Specialist` | `GG-Operations` | `OU=Users,OU=Lab,DC=lab,DC=dylanpierre,DC=com` |
+| Name | Username | Department | Title | Group | Target OU |
+| --- | --- | --- | --- | --- | --- |
+| Marcus Aurelius | `maurelius` | IT | Systems Technician | `GG-IT` | *(default)* |
+| Niccolo Machiavelli | `nmachiavelli` | Engineering | Software Engineer | `GG-Engineering` | *(default)* |
+| Mary Shelley | `mshelley` | Finance | Financial Analyst | `GG-Finance` | *(default)* |
+| Jane Austen | `jausten` | Human Resources | HR Coordinator | `GG-HR` | *(default)* |
+| George Orwell | `gorwell` | Operations | Operations Specialist | `GG-Operations` | `OU=Users,OU=Lab,DC=lab,DC=dylanpierre,DC=com` |
+
+*Blank `TargetOU` cells default to `OU=Users,OU=Lab,DC=lab,DC=dylanpierre,DC=com`.*
 
 ---
 
@@ -385,7 +369,7 @@ Get-ADGroupMember -Identity "GG-IT" | Select-Object Name, SamAccountName
 
 ---
 
-## Troubleshooting Log
+## Troubleshooting
 
 <a id="issue-1"></a>
 <details>
